@@ -1,32 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { execYzMgCli } from "../../scripts/yz-mg-cli-runner.mjs";
 import { verifySalonAccount } from "../../scripts/groupbuy-board-server.mjs";
 
-vi.mock("../../scripts/yz-mg-cli-runner.mjs", () => ({ execYzMgCli: vi.fn() }));
-
-const login = vi.mocked(execYzMgCli);
 const merchant = "merchant-regression-account";
+const loginResponse = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
-beforeEach(() => login.mockReset());
+afterEach(() => vi.unstubAllGlobals());
 
 describe("merchant password login", () => {
-  it("uses salon-login and returns the merchant data credentials", async () => {
-    login.mockResolvedValue({ stdout: JSON.stringify({ token: "salon-token", session_token: "salon-session", salon_id: 18695 }) });
+  it("uses the Lite merchant login and requires its data token", async () => {
+    const request = vi.fn(async () => loginResponse({ code: 1, response: { token: "salon-token", salon_id: 18695 } }));
+    vi.stubGlobal("fetch", request);
+
     const user = await verifySalonAccount(merchant, "merchant-secret");
-    expect(login).toHaveBeenCalledWith(
-      ["salon-login", "--field", "all"],
-      expect.objectContaining({ env: expect.objectContaining({ MG_SALON_ACCOUNT: merchant, MG_SALON_PASSWORD: "merchant-secret" }) })
-    );
-    expect(user).toMatchObject({ account: merchant, token: "salon-token", sessionToken: "salon-session", salonId: 18695 });
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[0]).toBe("https://api-sy-z1.meimeifa.com/common/loginCenter");
+    expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toMatchObject({ account: merchant, password: "merchant-secret" });
+    expect(user).toMatchObject({ account: merchant, token: "salon-token", salonId: 18695, sessionToken: expect.any(String) });
   });
 
-  it("does not issue a board session for a rejected or empty upstream login", async () => {
-    login.mockResolvedValueOnce({ stdout: JSON.stringify({ message: "账号或密码错误" }) });
+  it("rejects bad credentials, missing tokens and upstream outages", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(loginResponse({ code: 0, msg: "账号或密码错误" }))
+      .mockResolvedValueOnce(loginResponse({ code: 1, response: {} }))
+      .mockRejectedValueOnce(new Error("network offline"));
+    vi.stubGlobal("fetch", request);
+
     await expect(verifySalonAccount(merchant, "wrong-secret")).rejects.toMatchObject({ status: 401 });
-    login.mockResolvedValueOnce({ stdout: "{}" });
     await expect(verifySalonAccount(merchant, "wrong-secret")).rejects.toMatchObject({ status: 502 });
-    login.mockRejectedValueOnce(Object.assign(new Error("login rejected"), { stderr: "invalid credentials" }));
-    await expect(verifySalonAccount(merchant, "wrong-secret")).rejects.toMatchObject({ status: 401 });
+    await expect(verifySalonAccount(merchant, "wrong-secret")).rejects.toMatchObject({ status: 502 });
   });
 });

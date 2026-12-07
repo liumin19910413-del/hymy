@@ -35,7 +35,7 @@ npm test
 
 ## 商家网页登录
 
-商家使用门店系统账号和密码登录。服务端通过 `yz-mg-cli salon-login` 校验门店账号，成功后创建本站会话；登录页无需 MG/OA 账号、微信扫码或短信验证码。账号密码不保存在浏览器中。
+商家使用门店系统账号和密码登录。服务端调用 Lite 门店登录接口 `/common/loginCenter` 校验账号，成功并取得有效门店令牌后才创建本站会话；登录页无需 MG/OA 账号、微信扫码或短信验证码。账号密码不保存在浏览器中。
 
 `MG_SALON_ACCOUNT` / `MG_SALON_PASSWORD` 仍用于后台拉取数据。可选的 `BOARD_LOGIN_ACCOUNT_*` / `BOARD_LOGIN_PASSWORD_*` 可为商家配置独立登录账号；配置后，这类账号由本地校验密码，数据访问复用门店服务账号。成功登录会写入审计日志，日志不记录密码或令牌。`MG_CENTER_*` 仅供选择 `BINDING_DATA_LOGIN=mg` 的后台数据源使用，不用于商家网页登录。
 

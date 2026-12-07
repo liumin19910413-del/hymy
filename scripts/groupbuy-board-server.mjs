@@ -1219,7 +1219,7 @@ async function fetchLiteJson(pathname, body) {
   } finally {
     timeout.done();
   }
-  if (!response.ok || (payload?.code && Number(payload.code) !== 1)) {
+  if (!response.ok || (payload?.code != null && Number(payload.code) !== 1)) {
     const message = upstreamMessage(payload, `HTTP ${response.status}`);
     throw new AppError(`拼团后台自动登录失败：${message}`, 502, { upstreamCode: payload?.code });
   }
@@ -1311,37 +1311,22 @@ async function verifySalonAccount(account, password) {
     }
   }
 
-  let stdout;
+  let login;
   try {
-    ({ stdout } = await execYzMgCli(
-      ["salon-login", "--field", "all"],
-      {
-        env: {
-          ...process.env,
-          MG_SALON_ACCOUNT: upstreamAccount,
-          MG_SALON_PASSWORD: upstreamPassword
-        },
-        timeout: 30000,
-        maxBuffer: 1024 * 1024 * 5
-      }
-    ));
+    login = await fetchLiteJson("/common/loginCenter", {
+      account: upstreamAccount,
+      password: upstreamPassword
+    });
   } catch (error) {
-    const reason = String(error.stderr || error.message || "");
-    if (/账号|密码|account|password|invalid credentials/i.test(reason)) {
+    const message = String(error.message || "");
+    if (/账号|密码|account|password|invalid credentials/i.test(message)) {
       throw new AppError("门店系统账号或密码错误。", 401);
     }
-    throw new AppError("门店系统登录暂时失败，请稍后重试。", 502);
+    throw new AppError("门店系统暂时无法验证，请稍后重试。", 502);
   }
-  const login = parseJson(stdout, "门店系统登录返回不是 JSON。");
   const token = loginValue(login, ["token", "access_token", "accessToken", "response.token"]);
-  const sessionToken = loginValue(login, ["session_token", "sessionToken", "response.session_token", "response.sessionToken"]);
-  if (!token && !sessionToken) {
-    const message = String(login?.msg || login?.message || login?.error || "");
-    if (/失败|错误|无效|密码|账号|error|invalid/i.test(message)) {
-      throw new AppError("门店系统账号或密码错误。", 401);
-    }
-    throw new AppError("门店系统登录未返回有效凭证。", 502);
-  }
+  if (!token) throw new AppError("门店系统登录未返回有效凭证。", 502);
+  const sessionToken = loginValue(login, ["session_token", "sessionToken", "response.session_token", "response.sessionToken"]) || randomUUID();
   return {
     account,
     token,
