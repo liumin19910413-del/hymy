@@ -10,7 +10,6 @@ import { promisify } from "node:util";
 import Busboy from "busboy";
 
 import { createReconciliationStore } from "./reconciliation-store.mjs";
-import { createMgLoginFlow } from "./mg-center-login.mjs";
 import { execYzMgCli } from "./yz-mg-cli-runner.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -25,7 +24,6 @@ const port = Number(env.GROUPBUY_BOARD_PORT || 8787);
 const host = env.GROUPBUY_BOARD_HOST || "127.0.0.1";
 const sessionCookieName = "hy_board_session";
 const challengeCookieName = "hy_mg_login_challenge";
-const mgLogin = createMgLoginFlow();
 const sessionTtlMs = Number(env.BOARD_SESSION_TTL_HOURS || 12) * 60 * 60 * 1000;
 const requestTimeoutMs = Number(env.UPSTREAM_TIMEOUT_MS || 25000);
 const maxDateRangeDays = Number(env.MAX_QUERY_RANGE_DAYS || 61);
@@ -1313,24 +1311,36 @@ async function verifySalonAccount(account, password) {
     }
   }
 
-  const { stdout } = await execYzMgCli(
-    ["salon-login", "--field", "all"],
-    {
-      env: {
-        ...process.env,
-        MG_SALON_ACCOUNT: upstreamAccount,
-        MG_SALON_PASSWORD: upstreamPassword
-      },
-      timeout: 30000,
-      maxBuffer: 1024 * 1024 * 5
+  let stdout;
+  try {
+    ({ stdout } = await execYzMgCli(
+      ["salon-login", "--field", "all"],
+      {
+        env: {
+          ...process.env,
+          MG_SALON_ACCOUNT: upstreamAccount,
+          MG_SALON_PASSWORD: upstreamPassword
+        },
+        timeout: 30000,
+        maxBuffer: 1024 * 1024 * 5
+      }
+    ));
+  } catch (error) {
+    const reason = String(error.stderr || error.message || "");
+    if (/账号|密码|account|password|invalid credentials/i.test(reason)) {
+      throw new AppError("门店系统账号或密码错误。", 401);
     }
-  );
+    throw new AppError("门店系统登录暂时失败，请稍后重试。", 502);
+  }
   const login = parseJson(stdout, "门店系统登录返回不是 JSON。");
   const token = loginValue(login, ["token", "access_token", "accessToken", "response.token"]);
   const sessionToken = loginValue(login, ["session_token", "sessionToken", "response.session_token", "response.sessionToken"]);
-  const message = String(login?.msg || login?.message || login?.error || "");
-  if (!token && !sessionToken && /失败|错误|无效|密码|账号|error|invalid/i.test(message)) {
-    throw new Error(message || "门店系统账号或密码校验失败。");
+  if (!token && !sessionToken) {
+    const message = String(login?.msg || login?.message || login?.error || "");
+    if (/失败|错误|无效|密码|账号|error|invalid/i.test(message)) {
+      throw new AppError("门店系统账号或密码错误。", 401);
+    }
+    throw new AppError("门店系统登录未返回有效凭证。", 502);
   }
   return {
     account,
@@ -1993,21 +2003,15 @@ function clearSessionCookie(res) {
   appendCookie(res, `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
 }
 
-function clearChallengeCookie(req, res) {
-  mgLogin.cancel(parseCookies(req)[challengeCookieName] || "");
+function clearChallengeCookie(res) {
   appendCookie(res, `${challengeCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
 }
 
-function setChallengeCookie(req, res, id) {
-  const secure = req.socket.encrypted || req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-  appendCookie(res, `${challengeCookieName}=${encodeURIComponent(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=300${secure}`);
-}
-
-async function completeMgLogin(req, res, account) {
+async function completeSalonLogin(req, res, user) {
   const id = randomBytes(24).toString("hex");
-  sessions.set(id, { account, createdAt: Date.now(), expiresAt: Date.now() + sessionTtlMs });
-  clearChallengeCookie(req, res);
-  await recordSuccessfulLogin(req, { account });
+  sessions.set(id, { ...user, createdAt: Date.now(), expiresAt: Date.now() + sessionTtlMs });
+  clearChallengeCookie(res);
+  await recordSuccessfulLogin(req, user);
   setSessionCookie(res, id);
   await jsonResponse(res, 200, { ok: true });
 }
@@ -2329,8 +2333,6 @@ function loginPage() {
         color: #b42318;
         font-size: 13px;
       }
-      #verifyLink { display: block; margin-top: 12px; color: var(--brand); word-break: break-all; }
-      #retryBtn { background: #fff; color: var(--brand); box-shadow: none; }
       .note {
         margin-top: 18px;
         padding-top: 16px;
@@ -2347,108 +2349,23 @@ function loginPage() {
         <div class="mark">HY</div>
         <div>
           <h1>恒奕美源数据后台</h1>
-          <div class="sub">请使用 MG 账号登录</div>
+          <div class="sub">请使用门店系统账号登录</div>
         </div>
       </div>
-      <div id="credentialStep">
-      <label for="account">MG 账号或手机号</label>
+      <label for="account">门店系统账号</label>
       <input id="account" autocomplete="username" required />
       <label for="password">密码</label>
       <input id="password" type="password" autocomplete="current-password" required />
       <button id="submitBtn" type="submit">登录后台</button>
-      </div>
-      <div id="challengeStep" hidden>
-        <p id="verifyStatus">请在新打开的页面完成微信验证。</p>
-        <a id="verifyLink" target="_blank" rel="noopener noreferrer">打开微信验证页面</a>
-        <p>在微信内打开链接也可验证，完成后此页会自动登录。</p>
-        <div id="smsStep" hidden>
-          <button id="sendSms" type="button">发送短信验证码</button>
-          <div id="smsCodeStep" hidden>
-            <label for="smsCode">短信验证码</label>
-            <input id="smsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="4 位数字" />
-            <button id="verifySms" type="button">验证并登录</button>
-          </div>
-        </div>
-        <button id="retryBtn" type="button">重新登录</button>
-      </div>
       <div class="message" id="message"></div>
-      <div class="note">账号密码在服务端校验；完成微信或短信验证后才会登录后台。</div>
+      <div class="note">请使用商家的门店系统账号和密码登录。</div>
     </form>
     <script>
       const form = document.getElementById("loginForm");
       const button = document.getElementById("submitBtn");
       const message = document.getElementById("message");
-      const credentialStep = document.getElementById("credentialStep");
-      const challengeStep = document.getElementById("challengeStep");
-      const smsStep = document.getElementById("smsStep");
-      const smsCodeStep = document.getElementById("smsCodeStep");
-      let pollTimer;
-      let polling = false;
-      async function challengeRequest(path, body) {
-        const response = await fetch("/api/login/challenge/" + path, {
-          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {})
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          const error = new Error(data.error || "验证失败");
-          error.status = response.status;
-          throw error;
-        }
-        return data;
-      }
-      function showChallenge(data) {
-        credentialStep.hidden = true;
-        challengeStep.hidden = false;
-        document.getElementById("verifyLink").href = data.loginPageUrl;
-        smsStep.hidden = !data.smsAvailable;
-        smsCodeStep.hidden = true;
-        document.getElementById("verifyStatus").textContent = "请在新打开的页面完成微信验证。";
-        clearInterval(pollTimer);
-        pollTimer = setInterval(poll, 2000);
-      }
-      function finish(data) {
-        if (data.ok) { clearInterval(pollTimer); location.href = "/groupbuy"; return; }
-        if (data.status === "need_bind") document.getElementById("verifyStatus").textContent = "请在微信验证页面完成账号绑定。";
-      }
-      async function poll() {
-        if (polling || challengeStep.hidden || document.visibilityState === "hidden") return;
-        polling = true;
-        try { finish(await challengeRequest("poll")); }
-        catch (error) {
-          message.textContent = error.message || "微信验证失败";
-          if (error.status === 401 || error.status === 410) {
-            clearInterval(pollTimer); challengeStep.hidden = true; credentialStep.hidden = false;
-          }
-        } finally { polling = false; }
-      }
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
-      document.getElementById("retryBtn").addEventListener("click", async (event) => {
-        clearInterval(pollTimer); event.target.disabled = true;
-        try { await challengeRequest("cancel"); } catch {}
-        challengeStep.hidden = true; credentialStep.hidden = false; message.textContent = "";
-        event.target.disabled = false;
-      });
-      document.getElementById("sendSms").addEventListener("click", async (event) => {
-        event.target.disabled = true;
-        try {
-          const data = await challengeRequest("sms/send");
-          if (!data.sent) throw new Error("短信发送失败");
-          smsCodeStep.hidden = false;
-          document.getElementById("verifyStatus").textContent = "验证码已发送至 " + (data.maskedPhone || "绑定手机");
-        } catch (error) { message.textContent = error.message || "短信发送失败"; }
-        finally { event.target.disabled = false; }
-      });
-      document.getElementById("verifySms").addEventListener("click", async (event) => {
-        const code = document.getElementById("smsCode").value;
-        if (!/^\\d{4}$/.test(code)) { message.textContent = "请输入 4 位短信验证码"; return; }
-        event.target.disabled = true;
-        try { finish(await challengeRequest("sms/verify", { code })); }
-        catch (error) { message.textContent = error.message || "短信验证失败"; }
-        finally { event.target.disabled = false; }
-      });
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        clearInterval(pollTimer);
         message.textContent = "";
         button.disabled = true;
         button.textContent = "正在校验";
@@ -2463,8 +2380,8 @@ function loginPage() {
           });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || "登录失败");
-          if (response.status === 202) showChallenge(data);
-          else finish(data);
+          if (!data.ok) throw new Error("门店系统登录失败，请重试");
+          location.href = "/groupbuy";
         } catch (error) {
           message.textContent = error.message || "登录失败，请重试";
         } finally {
@@ -2473,10 +2390,6 @@ function loginPage() {
           button.textContent = "登录后台";
         }
       });
-      fetch("/api/login/challenge", { cache: "no-store" })
-        .then((response) => response.ok ? response.json() : null)
-        .then((data) => { if (data) showChallenge(data); })
-        .catch(() => {});
     </script>
   </body>
 </html>`;
@@ -2765,58 +2678,21 @@ async function handleRequest(req, res) {
 
     if (url.pathname === "/api/login" && req.method === "POST") {
       const body = await readJsonBody(req);
-      clearChallengeCookie(req, res);
-      const result = await mgLogin.start(String(body.account || "").trim(), String(body.password || ""));
-      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
-      else {
-        setChallengeCookie(req, res, result.id);
-        await jsonResponse(res, 202, {
-          status: result.status,
-          loginPageUrl: result.loginPageUrl,
-          smsAvailable: result.smsAvailable,
-          maskedPhone: result.maskedPhone,
-          expiresAt: result.expiresAt
-        });
+      const account = String(body.account || "").trim();
+      const password = String(body.password || "");
+      if (!account || !password) {
+        await jsonResponse(res, 400, { error: "请输入账号和密码。" });
+        return;
       }
-      return;
-    }
-
-    if (url.pathname === "/api/login/challenge" && req.method === "GET") {
-      const id = parseCookies(req)[challengeCookieName];
-      await jsonResponse(res, id ? 200 : 404, id ? mgLogin.get(id) : { error: "没有待验证的登录。" });
-      return;
-    }
-
-    if (url.pathname === "/api/login/challenge/cancel" && req.method === "POST") {
-      clearChallengeCookie(req, res);
-      await jsonResponse(res, 200, { ok: true });
-      return;
-    }
-
-    if (url.pathname === "/api/login/challenge/poll" && req.method === "POST") {
-      const result = await mgLogin.poll(parseCookies(req)[challengeCookieName] || "");
-      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
-      else await jsonResponse(res, 200, result);
-      return;
-    }
-
-    if (url.pathname === "/api/login/challenge/sms/send" && req.method === "POST") {
-      await jsonResponse(res, 200, await mgLogin.sendSms(parseCookies(req)[challengeCookieName] || ""));
-      return;
-    }
-
-    if (url.pathname === "/api/login/challenge/sms/verify" && req.method === "POST") {
-      const body = await readJsonBody(req);
-      const result = await mgLogin.verifySms(parseCookies(req)[challengeCookieName] || "", String(body.code || ""));
-      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
-      else await jsonResponse(res, 200, result);
+      const user = await verifySalonAccount(account, password);
+      await completeSalonLogin(req, res, user);
       return;
     }
 
     if (url.pathname === "/logout") {
       const session = currentSession(req);
       if (session?.id) sessions.delete(session.id);
-      clearChallengeCookie(req, res);
+      clearChallengeCookie(res);
       clearSessionCookie(res);
       redirectResponse(res, "/login");
       return;

@@ -18,9 +18,9 @@ import {
   reconciliationStore,
   recordSuccessfulLogin,
   refreshGroupbuyCredentials,
-  saveGroupbuyCredentials
+  saveGroupbuyCredentials,
+  verifySalonAccount
 } from "../../scripts/groupbuy-board-server.mjs";
-import { createMgLoginFlow } from "../../scripts/mg-center-login.mjs";
 import { createAiMemberSystemLoginUrl } from "./ai-member-system-login.js";
 import { importReconciliationWorkbook } from "./reconciliation-jobs.js";
 import {
@@ -50,7 +50,6 @@ const appPath = (pathname: string) => {
 };
 const sessionCookieName = "hy_board_session";
 const challengeCookieName = "hy_mg_login_challenge";
-const mgLogin = createMgLoginFlow();
 const sessionTtlMs = Number(env.BOARD_SESSION_TTL_HOURS || 12) * 60 * 60 * 1000;
 const uploadMaxBytes = Number(env.RECONCILIATION_UPLOAD_MAX_MB || 80) * 1024 * 1024;
 const sessionDatabasePath = path.resolve(
@@ -100,6 +99,10 @@ await app.register(fastifyStatic, {
 function requestSession(request: FastifyRequest): (SessionPayload & { id: string }) | null {
   const id = request.cookies[sessionCookieName] || "";
   const session = sessions.get(id);
+  if (session && !session.token && !session.sessionToken) {
+    sessions.destroy(id);
+    return null;
+  }
   return session ? { id, ...session } : null;
 }
 
@@ -123,26 +126,22 @@ function clearSessionCookie(reply: FastifyReply) {
   });
 }
 
-function setChallengeCookie(request: FastifyRequest, reply: FastifyReply, id: string) {
-  const secureSetting = String(env.BOARD_COOKIE_SECURE || "auto").toLowerCase();
-  reply.setCookie(challengeCookieName, id, {
-    path: appBasePath || "/",
-    httpOnly: true,
-    sameSite: "lax",
-    secure: secureSetting === "true" || (secureSetting === "auto" && request.protocol === "https"),
-    maxAge: 300
-  });
-}
-
-function clearChallengeCookie(request: FastifyRequest, reply: FastifyReply) {
-  mgLogin.cancel(request.cookies[challengeCookieName] || "");
+function clearChallengeCookie(reply: FastifyReply) {
   reply.clearCookie(challengeCookieName, { path: appBasePath || "/", httpOnly: true, sameSite: "lax" });
 }
 
-async function completeLogin(request: FastifyRequest, reply: FastifyReply, account: string) {
-  const { id } = sessions.create({ account });
-  clearChallengeCookie(request, reply);
-  await recordSuccessfulLogin(request.raw, { account });
+async function completeLogin(request: FastifyRequest, reply: FastifyReply, user: {
+  account: string;
+  token?: string;
+  accessToken?: string;
+  sessionToken?: string;
+  salonId?: string | number;
+  brandId?: string | number;
+  zoneId?: string | number;
+}) {
+  const { id } = sessions.create(user);
+  clearChallengeCookie(reply);
+  await recordSuccessfulLogin(request.raw, user);
   setSessionCookie(request, reply, id);
   return { ok: true };
 }
@@ -313,56 +312,17 @@ app.get(appPath("/login"), async (request, reply) => {
 app.post(appPath("/api/login"), async (request, reply) => {
   reply.header("cache-control", "no-store");
   const body = (request.body || {}) as { account?: string; password?: string };
-  clearChallengeCookie(request, reply);
-  const result = await mgLogin.start(String(body.account || "").trim(), String(body.password || ""));
-  if (result.status === "authorized") return completeLogin(request, reply, result.account);
-  setChallengeCookie(request, reply, result.id);
-  return reply.code(202).send({
-    status: result.status,
-    loginPageUrl: result.loginPageUrl,
-    smsAvailable: result.smsAvailable,
-    maskedPhone: result.maskedPhone,
-    expiresAt: result.expiresAt
-  });
-});
-
-app.get(appPath("/api/login/challenge"), async (request, reply) => {
-  reply.header("cache-control", "no-store");
-  const id = request.cookies[challengeCookieName];
-  if (!id) return reply.code(404).send({ error: "没有待验证的登录。" });
-  return mgLogin.get(id);
-});
-
-app.post(appPath("/api/login/challenge/cancel"), async (request, reply) => {
-  reply.header("cache-control", "no-store");
-  clearChallengeCookie(request, reply);
-  return { ok: true };
-});
-
-app.post(appPath("/api/login/challenge/poll"), async (request, reply) => {
-  reply.header("cache-control", "no-store");
-  const result = await mgLogin.poll(request.cookies[challengeCookieName] || "");
-  if (result.status === "authorized") return completeLogin(request, reply, result.account);
-  return result;
-});
-
-app.post(appPath("/api/login/challenge/sms/send"), async (request, reply) => {
-  reply.header("cache-control", "no-store");
-  return mgLogin.sendSms(request.cookies[challengeCookieName] || "");
-});
-
-app.post(appPath("/api/login/challenge/sms/verify"), async (request, reply) => {
-  reply.header("cache-control", "no-store");
-  const body = (request.body || {}) as { code?: string };
-  const result = await mgLogin.verifySms(request.cookies[challengeCookieName] || "", String(body.code || ""));
-  if (result.status === "authorized") return completeLogin(request, reply, result.account);
-  return result;
+  const account = String(body.account || "").trim();
+  const password = String(body.password || "");
+  if (!account || !password) return reply.code(400).send({ error: "请输入账号和密码。" });
+  const user = await verifySalonAccount(account, password);
+  return completeLogin(request, reply, user);
 });
 
 app.get(appPath("/logout"), async (request, reply) => {
   const session = requestSession(request);
   if (session) sessions.destroy(session.id);
-  clearChallengeCookie(request, reply);
+  clearChallengeCookie(reply);
   clearSessionCookie(reply);
   return reply.redirect(appPath("/login"));
 });

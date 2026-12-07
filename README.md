@@ -33,11 +33,11 @@ npm run build
 npm test
 ```
 
-## 网页登录与两步验证
+## 商家网页登录
 
-网页登录按 [MG CLI 登录规范](https://mg-cli.meimeifa.com/llm.txt) 调用 `MG_CENTER_BASE_URL`（默认 `https://mg-cli.meimeifa.com`）：先读取 `/api/auth/wechat/config`，再校验访问者的 MG/OA 账号和密码。开启强制两步验证时，页面会提供微信验证链接；如果该账号支持短信，也可发送并输入 4 位验证码。验证通过后才创建本站会话。验证链接约 5 分钟有效，失效后重新登录即可。页面刷新可继续未过期的验证；本站服务重启后需要重新发起验证。
+商家使用门店系统账号和密码登录。服务端通过 `yz-mg-cli salon-login` 校验门店账号，成功后创建本站会话；登录页无需 MG/OA 账号、微信扫码或短信验证码。账号密码不保存在浏览器中。
 
-`MG_SALON_ACCOUNT` / `MG_SALON_PASSWORD` 继续用于后台拉取门店数据，不是网页登录账号。原先配置的 `BOARD_LOGIN_ACCOUNT_*` 不再用于网页登录；访问者必须使用自己的 MG 账号。无需给每个访问者在 `.env` 中配置密码。需要排查登录时，可查看成功登录审计日志；日志不会记录 MG 令牌、短信验证码或待验证票据。
+`MG_SALON_ACCOUNT` / `MG_SALON_PASSWORD` 仍用于后台拉取数据。可选的 `BOARD_LOGIN_ACCOUNT_*` / `BOARD_LOGIN_PASSWORD_*` 可为商家配置独立登录账号；配置后，这类账号由本地校验密码，数据访问复用门店服务账号。成功登录会写入审计日志，日志不记录密码或令牌。`MG_CENTER_*` 仅供选择 `BINDING_DATA_LOGIN=mg` 的后台数据源使用，不用于商家网页登录。
 
 ## 绑定数据定时推送
 
@@ -106,7 +106,9 @@ MG_SALON_PASSWORD=门店密码
 MG_SYB_HANDSET=私域宝登录手机号
 MG_SYB_ROBOT_ID=机器人ID
 MG_SYB_SENDER_IDS=好友ID1,好友ID2
-# 网页登录使用访问者自己的 MG 账号；门店账号只供后台拉取数据
+# 可选商家登录账号；数据访问复用上面的门店服务账号
+BOARD_LOGIN_ACCOUNT_2=第二个登录账号
+BOARD_LOGIN_PASSWORD_2=第二个登录密码
 ```
 
 如果只推一个好友，也可以继续使用旧字段 `MG_SYB_SENDER_ID`。如果推群，使用 `MG_SYB_GROUP_ID`，并留空 `MG_SYB_SENDER_IDS` / `MG_SYB_SENDER_ID`。

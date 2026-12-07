@@ -1,7 +1,6 @@
 declare module "*.mjs" {
   export const reconciliationStore: any;
   export const createReconciliationStore: any;
-  export const createMgLoginFlow: any;
   export const AppError: any;
   export const buildBindingBoard: any;
   export const buildBoard: any;

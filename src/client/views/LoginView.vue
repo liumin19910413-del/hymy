@@ -1,82 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { reactive, ref } from "vue";
 import { Hide, Lock, User, View } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 
 import { appUrl } from "../app-path";
 
-type LoginChallenge = {
-  loginPageUrl: string;
-  smsAvailable: boolean;
-  maskedPhone: string;
-  expiresAt: number;
-};
-
 const form = reactive({ account: "", password: "" });
 const loading = ref(false);
 const showPassword = ref(false);
-const challenge = ref<LoginChallenge | null>(null);
-const smsCode = ref("");
-const smsSent = ref(false);
-const smsLoading = ref(false);
-const statusText = ref("请在新打开的页面完成微信验证。");
-let pollTimer: ReturnType<typeof setInterval> | undefined;
-let polling = false;
-
-function stopPolling() {
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = undefined;
-}
-
-async function postChallenge(path: string, body: Record<string, string> = {}) {
-  const response = await fetch(appUrl(`/api/login/challenge/${path}`), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(payload.error || "验证失败，请重试") as Error & { status?: number };
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
-}
-
-function finishIfAuthorized(payload: { ok?: boolean; status?: string }) {
-  if (payload.ok) {
-    stopPolling();
-    window.location.replace(appUrl("/groupbuy"));
-    return true;
-  }
-  if (payload.status === "need_bind") statusText.value = "请在微信验证页面完成账号绑定。";
-  return false;
-}
-
-async function poll() {
-  if (!challenge.value || polling || smsLoading.value || document.visibilityState === "hidden") return;
-  polling = true;
-  try {
-    finishIfAuthorized(await postChallenge("poll"));
-  } catch (error) {
-    if ((error as { status?: number }).status === 401 || (error as { status?: number }).status === 410) {
-      stopPolling();
-      challenge.value = null;
-    }
-    ElMessage.error(error instanceof Error ? error.message : "微信验证失败");
-  } finally {
-    polling = false;
-  }
-}
-
-function beginChallenge(payload: LoginChallenge) {
-  challenge.value = payload;
-  smsSent.value = false;
-  smsCode.value = "";
-  statusText.value = "请在新打开的页面完成微信验证。";
-  stopPolling();
-  pollTimer = setInterval(() => void poll(), 2000);
-}
 
 async function submit() {
   if (!form.account.trim() || !form.password) {
@@ -85,7 +16,6 @@ async function submit() {
   }
 
   loading.value = true;
-  stopPolling();
   try {
     const response = await fetch(appUrl("/api/login"), {
       method: "POST",
@@ -94,8 +24,8 @@ async function submit() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "登录失败");
-    if (response.status === 202) beginChallenge(payload);
-    else finishIfAuthorized(payload);
+    if (!payload.ok) throw new Error("门店系统登录失败，请重试");
+    window.location.replace(appUrl("/groupbuy"));
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : "登录失败");
   } finally {
@@ -103,70 +33,6 @@ async function submit() {
     loading.value = false;
   }
 }
-
-async function sendSms() {
-  smsLoading.value = true;
-  try {
-    const payload = await postChallenge("sms/send");
-    if (!payload.sent) throw new Error("短信发送失败，请重试");
-    smsSent.value = true;
-    statusText.value = `验证码已发送至 ${payload.maskedPhone || challenge.value?.maskedPhone || "绑定手机"}。`;
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "短信发送失败");
-  } finally {
-    smsLoading.value = false;
-  }
-}
-
-async function verifySms() {
-  if (!/^\d{4}$/.test(smsCode.value)) {
-    ElMessage.warning("请输入 4 位短信验证码");
-    return;
-  }
-  smsLoading.value = true;
-  try {
-    finishIfAuthorized(await postChallenge("sms/verify", { code: smsCode.value }));
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : "短信验证失败");
-  } finally {
-    smsLoading.value = false;
-  }
-}
-
-async function restartLogin() {
-  stopPolling();
-  smsLoading.value = true;
-  try {
-    await postChallenge("cancel");
-  } catch {
-    // The old challenge may already have expired.
-  } finally {
-    smsLoading.value = false;
-    smsCode.value = "";
-    challenge.value = null;
-  }
-}
-
-function onVisible() {
-  if (document.visibilityState === "visible") void poll();
-}
-
-onMounted(async () => {
-  document.addEventListener("visibilitychange", onVisible);
-  try {
-    const response = await fetch(appUrl("/api/login/challenge"), { cache: "no-store" });
-    if (response.ok) {
-      const saved = await response.json();
-      if (!loading.value && !challenge.value) beginChallenge(saved);
-    }
-  } catch {
-    // A new login can always create another verification session.
-  }
-});
-onBeforeUnmount(() => {
-  stopPolling();
-  document.removeEventListener("visibilitychange", onVisible);
-});
 
 function forgotPassword() {
   ElMessage.info("请联系系统管理员重置密码");
@@ -188,25 +54,7 @@ function forgotPassword() {
         </div>
 
         <form class="login-form" @submit.prevent="submit">
-          <h1 id="login-heading">{{ challenge ? "安全验证" : "MG 账号登录" }}</h1>
-
-          <div v-if="challenge" class="verification-step">
-            <p>{{ statusText }}</p>
-            <a class="verify-link" :href="challenge.loginPageUrl" target="_blank" rel="noopener noreferrer">打开微信验证页面</a>
-            <p class="verify-hint">在微信内打开链接可直接验证；验证完成后此页会自动登录。</p>
-            <template v-if="challenge.smsAvailable">
-              <button class="sms-send" type="button" :disabled="smsLoading" @click="sendSms">
-                {{ smsSent ? "重新发送短信验证码" : `发送短信验证码到 ${challenge.maskedPhone || '绑定手机'}` }}
-              </button>
-              <div v-if="smsSent" class="sms-input">
-                <input v-model="smsCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="4 位短信验证码" />
-                <button type="button" :disabled="smsLoading" @click="verifySms">验证并登录</button>
-              </div>
-            </template>
-            <button class="restart-link" type="button" @click="restartLogin">返回账号登录</button>
-          </div>
-
-          <template v-else>
+          <h1 id="login-heading">商家账号登录</h1>
 
           <label class="field">
             <span class="sr-only">登录账号</span>
@@ -216,7 +64,7 @@ function forgotPassword() {
               v-model="form.account"
               name="account"
               autocomplete="username"
-              placeholder="请输入 MG 账号或手机号"
+              placeholder="请输入门店系统账号"
               type="text"
             />
           </label>
@@ -250,7 +98,6 @@ function forgotPassword() {
           <button class="submit-button" type="submit" :disabled="loading">
             {{ loading ? "登录中..." : "登 录" }}
           </button>
-          </template>
         </form>
       </div>
     </section>
@@ -456,41 +303,6 @@ function forgotPassword() {
 .forgot-link:hover {
   color: #317cf1;
 }
-
-.verification-step {
-  color: #3f4e63;
-  font-size: clamp(13px, 0.88vw, 16px);
-  line-height: 1.6;
-}
-
-.verify-link, .sms-input button {
-  display: block;
-  width: 100%;
-  padding: 12px;
-  color: #fff;
-  background: #317cf1;
-  border: 0;
-  border-radius: 6px;
-  text-align: center;
-  text-decoration: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.verify-hint { color: #718096; font-size: 12px; }
-.sms-send, .restart-link {
-  margin-top: 14px;
-  padding: 6px 0;
-  color: #317cf1;
-  background: transparent;
-  border: 0;
-  font: inherit;
-  cursor: pointer;
-}
-.sms-input { display: flex; gap: 8px; margin-top: 10px; }
-.sms-input input { min-width: 0; width: 45%; padding: 10px; border: 1px solid #d5d5d5; border-radius: 6px; font: inherit; }
-.sms-input button { flex: 1; width: auto; padding: 10px; }
-.verification-step button:disabled { opacity: 0.6; cursor: wait; }
 
 .submit-button {
   width: 100%;
