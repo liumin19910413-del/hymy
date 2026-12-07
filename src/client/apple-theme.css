@@ -1,0 +1,1246 @@
+:root {
+  color-scheme: light;
+  --apple-blue: #0066cc;
+  --apple-blue-focus: #0071e3;
+  --apple-ink: #1d1d1f;
+  --apple-muted: #6e6e73;
+  --apple-canvas: #ffffff;
+  --apple-parchment: #f5f5f7;
+  --apple-pearl: #fafafc;
+  --apple-hairline: rgba(0, 0, 0, 0.08);
+  --apple-radius: 18px;
+  --apple-pill: 999px;
+}
+
+html {
+  background: var(--apple-parchment);
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  color: var(--apple-ink);
+  background: var(--apple-parchment);
+  font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.47;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  grid-template-columns: 220px minmax(0, 1fr);
+  background: var(--apple-parchment);
+}
+
+aside {
+  z-index: 20;
+  min-height: 100vh;
+  padding: 24px 14px;
+  color: var(--apple-ink);
+  background: rgba(250, 250, 252, 0.82);
+  border-right: 1px solid var(--apple-hairline);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+}
+
+.brand {
+  grid-template-columns: 40px 1fr;
+  gap: 12px;
+  padding: 0 8px 24px;
+  border-bottom-color: var(--apple-hairline);
+}
+
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  color: #fff;
+  background: var(--apple-ink);
+  border: 0;
+  border-radius: 11px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.brand-title {
+  font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.brand-sub {
+  margin-top: 3px;
+  color: var(--apple-muted);
+  font-size: 12px;
+}
+
+.page-nav {
+  gap: 4px;
+  margin-top: 18px;
+}
+
+.page-tab {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 14px;
+  color: #424245;
+  background: transparent;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: color 160ms ease, background-color 160ms ease, transform 120ms ease;
+}
+
+.page-tab:hover {
+  color: var(--apple-ink);
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.page-tab.active {
+  color: var(--apple-ink);
+  background: var(--apple-canvas);
+  box-shadow: inset 0 0 0 1px var(--apple-hairline);
+  font-weight: 600;
+}
+
+.nav-submenu {
+  border-left-color: var(--apple-hairline);
+}
+
+.nav-submenu-item {
+  color: var(--apple-muted);
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 400;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.nav-submenu-item:hover {
+  color: var(--apple-ink);
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.nav-submenu-item.active {
+  color: var(--apple-blue);
+  background: rgba(0, 102, 204, 0.08);
+  font-weight: 600;
+}
+
+.page-tab:active,
+button:active,
+.primary:active,
+.secondary:active,
+.ghost-button:active {
+  transform: scale(0.97);
+}
+
+header {
+  position: sticky;
+  z-index: 15;
+  top: 0;
+  background: rgba(245, 245, 247, 0.78);
+  border-bottom: 1px solid var(--apple-hairline);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.topbar,
+main {
+  width: min(1280px, calc(100vw - 284px));
+}
+
+.topbar {
+  min-height: 82px;
+  padding: 16px 0;
+}
+
+h1 {
+  margin: 0;
+  color: var(--apple-ink);
+  font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: clamp(26px, 2vw, 34px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.sub,
+.hint {
+  color: var(--apple-muted);
+}
+
+.top-actions {
+  gap: 8px;
+}
+
+.primary,
+.secondary,
+.ghost-button,
+.pager button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: var(--apple-pill);
+  font-size: 14px;
+  font-weight: 400;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+    transform 120ms ease, opacity 160ms ease;
+}
+
+.primary {
+  color: #fff;
+  background: var(--apple-blue);
+  border: 1px solid var(--apple-blue);
+  box-shadow: none;
+}
+
+.primary:hover {
+  background: var(--apple-blue-focus);
+  border-color: var(--apple-blue-focus);
+}
+
+.secondary,
+.ghost-button,
+.pager button {
+  color: var(--apple-blue);
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  box-shadow: none;
+}
+
+.secondary:hover,
+.ghost-button:hover,
+.pager button:hover:not(:disabled) {
+  color: var(--apple-blue-focus);
+  background: #fff;
+  border-color: rgba(0, 102, 204, 0.3);
+}
+
+.member-system-link {
+  white-space: nowrap;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible,
+.ghost-button:focus-visible,
+.page-tab:focus-visible,
+.nav-submenu-item:focus-visible,
+.tab:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--apple-blue-focus);
+  outline-offset: 2px;
+}
+
+main {
+  padding: 38px 0 72px;
+}
+
+.page {
+  animation: apple-page-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes apple-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.filters {
+  gap: 12px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius);
+  box-shadow: none;
+  backdrop-filter: blur(16px);
+}
+
+input,
+input[type="date"],
+input[type="file"] {
+  min-height: 44px;
+  color: var(--apple-ink);
+  background: var(--apple-canvas);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: var(--apple-pill);
+  box-shadow: none;
+}
+
+input {
+  padding-inline: 16px;
+}
+
+input::placeholder {
+  color: #86868b;
+}
+
+input:focus {
+  border-color: var(--apple-blue-focus);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.1);
+}
+
+.anomaly-only-filter input[type="checkbox"] {
+  accent-color: var(--apple-blue-focus);
+}
+
+.metrics {
+  gap: 12px;
+  margin: 18px 0 30px;
+}
+
+.metric {
+  min-height: 116px;
+  padding: 22px;
+  overflow: hidden;
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius);
+  box-shadow: none;
+}
+
+.metric::before,
+.metric:nth-child(2)::before,
+.metric:nth-child(4)::before,
+.metric:nth-child(5)::before,
+.metric:nth-child(6)::before {
+  width: 3px;
+  background: var(--apple-blue);
+}
+
+.metric .label {
+  color: var(--apple-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.metric .value,
+.metric-main {
+  color: var(--apple-ink);
+  font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel,
+.section,
+.table-card {
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius);
+  box-shadow: none;
+}
+
+.section-head {
+  padding: 24px 24px 18px;
+  border-bottom-color: var(--apple-hairline);
+}
+
+.reconciliation-head .hint {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.latest-record-indicator {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  color: #126b56;
+  background: #eaf7f3;
+  border-radius: var(--apple-pill);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.latest-record-indicator strong {
+  color: #0b5545;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.reconciliation-range-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-analysis-card .reconciliation-head .hint {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.sales-analysis-card .reconciliation-range-summary {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+.board-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+h2,
+.detail-head h2 {
+  color: var(--apple-ink);
+  font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  justify-self: stretch;
+  width: auto;
+  max-width: none;
+  gap: 28px;
+  margin: 0;
+  padding: 0 24px;
+  background: var(--apple-canvas);
+  border: 0;
+  border-bottom: 1px solid var(--apple-hairline);
+  border-radius: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  position: relative;
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 54px;
+  padding: 0;
+  color: var(--apple-muted);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.tab::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--apple-blue);
+  content: "";
+  opacity: 0;
+  transform: scaleX(0.5);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.tab:hover {
+  color: var(--apple-blue);
+  background: transparent;
+}
+
+.tab.active {
+  color: var(--apple-ink);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.tab.active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.leader {
+  padding: 17px 20px;
+  border-bottom-color: var(--apple-hairline);
+  transition: background-color 140ms ease;
+}
+
+.leader:hover {
+  background: var(--apple-pearl);
+}
+
+.table-scroll {
+  scrollbar-color: #d2d2d7 transparent;
+}
+
+table {
+  color: var(--apple-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  color: var(--apple-muted);
+  background: var(--apple-pearl);
+  border-bottom: 1px solid var(--apple-hairline);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+td {
+  border-bottom-color: var(--apple-hairline);
+}
+
+tbody tr {
+  transition: background-color 140ms ease;
+}
+
+tbody tr:hover {
+  background: rgba(0, 102, 204, 0.025);
+}
+
+.notice {
+  color: #424245;
+  background: #f0f7ff;
+  border-color: rgba(0, 102, 204, 0.12);
+  border-radius: 12px;
+}
+
+.pager {
+  gap: 10px;
+  padding: 20px;
+  color: var(--apple-muted);
+}
+
+.pager-input {
+  width: 56px;
+  min-width: 56px;
+  min-height: 40px;
+  height: 40px;
+  border-radius: var(--apple-pill);
+  border: 1px solid var(--apple-hairline);
+  background: var(--apple-canvas);
+  color: var(--apple-ink);
+}
+
+.pager-input:focus {
+  border-color: rgba(0, 102, 204, 0.45);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.16);
+}
+
+.report-layout .pager-input {
+  width: 48px;
+  min-width: 48px;
+  min-height: 32px;
+  height: 32px;
+}
+
+.pager button:disabled,
+.primary:disabled,
+.secondary:disabled,
+.ghost-button:disabled {
+  opacity: 0.42;
+}
+
+.import-grid {
+  gap: 14px;
+}
+
+.import-card {
+  padding: 22px;
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius);
+  box-shadow: none;
+}
+
+.order-reconciliation-card {
+  position: relative;
+  min-height: 640px;
+}
+
+.order-reconciliation-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 36px;
+  color: var(--apple-muted);
+  background: var(--apple-canvas);
+  text-align: center;
+}
+
+.order-reconciliation-loading.failed {
+  color: #b42318;
+  background: #fff7f5;
+}
+
+.order-reconciliation-loading strong {
+  color: var(--apple-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.order-reconciliation-loading span {
+  font-size: 13px;
+}
+
+#orderReconciliationFrame {
+  display: block;
+  width: 100%;
+  min-height: 640px;
+  border: 0;
+  background: var(--apple-canvas);
+}
+
+.status-chip {
+  color: var(--apple-muted);
+  background: var(--apple-parchment);
+  border: 0;
+  border-radius: var(--apple-pill);
+}
+
+.status-chip.ready {
+  color: #16713e;
+  background: #edf8f1;
+}
+
+.detail-overlay {
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+.detail-drawer {
+  background: rgba(255, 255, 255, 0.96);
+  border-left: 1px solid var(--apple-hairline);
+  box-shadow: none;
+  backdrop-filter: saturate(160%) blur(24px);
+}
+
+.icon-button {
+  width: 44px;
+  height: 44px;
+  color: var(--apple-ink);
+  background: rgba(210, 210, 215, 0.64);
+  border: 0;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  aside {
+    left: auto;
+    height: auto;
+    min-height: auto;
+    overflow-y: visible;
+    padding: 12px 18px;
+    border-right: 0;
+    border-bottom: 1px solid var(--apple-hairline);
+  }
+
+  .brand {
+    padding-bottom: 12px;
+  }
+
+  .page-nav {
+    gap: 4px;
+  }
+
+  .page-tab {
+    flex: 1 1 0;
+  }
+
+  .topbar,
+  main {
+    width: min(100% - 40px, 1100px);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar,
+  main {
+    width: min(100% - 24px, 1100px);
+  }
+
+  .topbar {
+    min-height: 72px;
+  }
+
+  main {
+    padding-top: 24px;
+  }
+
+  h1 {
+    font-size: 26px;
+  }
+
+  .filters,
+  .metric,
+  .import-card {
+    border-radius: 14px;
+  }
+
+  .primary,
+  .secondary,
+  .ghost-button {
+    min-height: 44px;
+  }
+
+  .tabs {
+    gap: 22px;
+    padding: 0 16px;
+  }
+}
+
+/* Report mode favors information density: use the viewport for columns and rows. */
+@media (min-width: 1024px) {
+  .report-layout {
+    grid-template-columns: 188px minmax(0, 1fr);
+  }
+
+  .report-layout aside {
+    padding-inline: 10px;
+  }
+
+  .report-layout .brand {
+    gap: 9px;
+    padding-inline: 6px;
+    padding-bottom: 16px;
+  }
+
+  .report-layout .topbar,
+  .report-layout main {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding-left: 12px;
+    padding-right: 12px;
+    box-sizing: border-box;
+  }
+
+  .report-layout .topbar {
+    min-height: 64px;
+    padding: 9px 0;
+  }
+
+  .report-layout h1 {
+    font-size: 24px;
+  }
+
+  .report-layout .sub {
+    margin-top: 1px;
+    font-size: 12px;
+  }
+
+  .report-layout .top-actions {
+    gap: 6px;
+  }
+
+  .report-layout .top-actions .primary,
+  .report-layout .top-actions .secondary {
+    min-height: 34px;
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+
+  .report-layout main {
+    padding: 12px 0 20px;
+  }
+
+  .report-layout .reconciliation-table-card {
+    border-radius: 10px;
+  }
+
+  .report-layout .order-reconciliation-card {
+    min-height: calc(100vh - 100px);
+    margin-top: 0;
+    border-radius: 10px;
+  }
+
+  .report-layout #orderReconciliationFrame {
+    height: calc(100vh - 102px);
+    min-height: 640px;
+  }
+
+  .report-layout .reconciliation-head {
+    min-height: 50px;
+    padding: 9px 14px;
+  }
+
+  .report-layout .reconciliation-head > div {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .report-layout .reconciliation-head h2 {
+    flex: 0 0 auto;
+    font-size: 18px;
+  }
+
+  .report-layout .reconciliation-head .hint {
+    overflow: hidden;
+  }
+
+  .report-layout .reconciliation-action-bar {
+    gap: 8px 12px;
+    padding: 8px 12px;
+  }
+
+  .report-layout .processed-date-filter,
+  .report-layout .reconciliation-search-tools {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  .report-layout .processed-date-filter input[type="date"] {
+    flex-basis: 136px;
+    width: 136px;
+    min-height: 34px;
+    padding-inline: 10px;
+  }
+
+  .report-layout .date-quick-actions.compact {
+    gap: 3px;
+  }
+
+  .report-layout .date-quick-actions.compact button,
+  .report-layout .reconciliation-action-bar .secondary {
+    min-height: 34px;
+    height: 34px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+
+  .report-layout .anomaly-only-filter {
+    min-height: 34px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .report-layout .reconciliation-search-tools input:not([type="checkbox"]) {
+    width: clamp(140px, 14vw, 220px);
+    min-width: 140px;
+    min-height: 34px;
+    padding-inline: 12px;
+  }
+
+  .report-layout #reconciliationSearchBtn {
+    min-width: 60px;
+  }
+
+  .report-layout #processedExportBtn {
+    min-width: 116px;
+  }
+
+  .report-layout .reconciliation-table-scroll {
+    max-height: calc(100vh - 190px);
+  }
+
+  .report-layout #reconciliationTable {
+    min-width: 980px;
+    font-size: 12px;
+  }
+
+  .report-layout #reconciliationTable th,
+  .report-layout #reconciliationTable td {
+    min-width: 104px;
+    max-width: 220px;
+    padding: 8px 9px;
+    vertical-align: middle;
+  }
+
+  .report-layout #reconciliationTable th {
+    height: 36px;
+    font-size: 11px;
+  }
+
+  .report-layout #reconciliationTable td {
+    height: 40px;
+  }
+
+  .report-layout #reconciliationTable td > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .report-layout #reconciliationTable th:first-child,
+  .report-layout #reconciliationTable td:first-child {
+    width: 52px;
+    min-width: 52px;
+    max-width: 52px;
+  }
+
+  .report-layout #reconciliationTable th.process-status-column,
+  .report-layout #reconciliationTable td.process-status-column {
+    width: 78px;
+    min-width: 78px;
+    max-width: 78px;
+  }
+
+  .report-layout #reconciliationTable th.package-name-column,
+  .report-layout #reconciliationTable td.package-name-column,
+  .report-layout #reconciliationTable th.description-column,
+  .report-layout #reconciliationTable td.description-column {
+    width: 190px;
+    min-width: 156px;
+    max-width: 190px;
+    white-space: nowrap;
+  }
+
+  .report-layout #reconciliationTable td.package-name-column > span {
+    display: block;
+    overflow: hidden;
+    line-height: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .report-layout #reconciliationTable th.person-column,
+  .report-layout #reconciliationTable td.person-column {
+    width: 190px;
+    min-width: 160px;
+    max-width: 190px;
+  }
+
+  .report-layout #reconciliationTable th.code-column,
+  .report-layout #reconciliationTable td.code-column {
+    width: 148px;
+    min-width: 132px;
+    max-width: 158px;
+  }
+
+  .report-layout #reconciliationTable th.date-time-column,
+  .report-layout #reconciliationTable td.date-time-column {
+    width: 138px;
+    min-width: 128px;
+    max-width: 148px;
+  }
+
+  .report-layout #reconciliationTable th.amount-column,
+  .report-layout #reconciliationTable td.amount-column {
+    width: 82px;
+    min-width: 76px;
+    max-width: 96px;
+  }
+
+  .report-layout .process-state {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+
+  .report-layout .pager {
+    padding: 7px 12px;
+  }
+
+  .report-layout #page-sales-analysis.page.active,
+  .report-layout #page-org-tree.page.active {
+    min-height: calc(100vh - 88px);
+  }
+
+  .report-layout #page-sales-analysis .reconciliation-table-scroll.sales-table-scroll {
+    max-height: calc(100vh - 220px);
+  }
+
+  .report-layout .sales-analysis-table {
+    width: 100%;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .report-layout .sales-analysis-table th,
+  .report-layout .sales-analysis-table td {
+    min-width: 0;
+    max-width: none;
+    padding: 8px 10px;
+    vertical-align: middle;
+  }
+
+  .report-layout .sales-analysis-table th {
+    height: 36px;
+    font-size: 11px;
+  }
+
+  .report-layout .sales-analysis-table td {
+    height: 40px;
+  }
+
+  .report-layout .sales-analysis-table td > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .report-layout .sales-search-tools #salesKeywordInput {
+    width: clamp(140px, 14vw, 220px);
+    min-width: 140px;
+    min-height: 34px;
+    padding-inline: 12px;
+  }
+
+  .report-layout #applySalesFilterBtn {
+    min-width: 60px;
+  }
+
+  .report-layout #salesExportBtn {
+    min-width: 60px;
+  }
+}
+
+.detail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#page-sales-analysis td .hint {
+  margin-top: 0;
+  font-size: 11px;
+}
+
+#page-sales-analysis .sales-analysis-card,
+#page-org-tree .org-tree-card {
+  border-radius: 10px;
+  min-height: calc(100vh - 88px);
+}
+
+#page-sales-analysis .reconciliation-head {
+  min-height: 50px;
+  padding: 9px 14px;
+}
+
+#page-sales-analysis .reconciliation-head > div {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+#page-sales-analysis .reconciliation-head h2 {
+  flex: 0 0 auto;
+  font-size: 18px;
+}
+
+#page-sales-analysis .reconciliation-head .hint {
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+
+#page-sales-analysis .sales-sync-badge {
+  flex: 0 0 auto;
+}
+
+#page-sales-analysis .reconciliation-action-bar {
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+
+#page-sales-analysis .processed-date-filter,
+#page-sales-analysis .sales-search-tools {
+  gap: 5px;
+}
+
+#page-sales-analysis .processed-date-filter input[type="date"],
+#page-sales-analysis .sales-search-tools input:not([type="checkbox"]),
+#page-sales-analysis .sales-search-tools select,
+#page-sales-analysis .reconciliation-action-bar .secondary,
+#page-sales-analysis .date-quick-actions.compact button {
+  min-height: 34px;
+  height: 34px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+
+#page-sales-analysis .sales-search-tools select {
+  border-radius: var(--apple-pill);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--apple-canvas);
+}
+
+#page-sales-analysis .sales-course-picker-btn {
+  min-height: 34px;
+  height: 34px;
+  border-radius: var(--apple-pill);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--apple-canvas);
+}
+
+#page-sales-analysis .sales-course-menu {
+  border-radius: 14px;
+}
+
+#page-sales-analysis .sales-course-menu #salesCourseSearch {
+  min-height: 32px;
+  height: 32px;
+  width: auto;
+}
+
+#page-sales-analysis .sales-course-option input[type="checkbox"] {
+  appearance: auto;
+  -webkit-appearance: checkbox;
+  flex: 0 0 16px;
+  width: 16px;
+  min-width: 16px;
+  max-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  box-shadow: none;
+  accent-color: var(--apple-blue-focus);
+}
+
+#page-sales-analysis .processed-date-filter input[type="date"] {
+  width: 136px;
+  flex-basis: 136px;
+}
+
+#page-sales-analysis #salesExportBtn.is-ready {
+  color: #fff;
+  background: #1d1d1f;
+  border-color: #1d1d1f;
+  font-weight: 600;
+}
+
+#page-sales-analysis #salesExportBtn.is-ready:hover {
+  color: #fff;
+  background: #000;
+  border-color: #000;
+}
+
+#page-sales-analysis .source-tabs {
+  padding: 2px;
+}
+
+#page-sales-analysis .source-tab {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+#page-sales-analysis .sales-analysis-table {
+  font-size: 12px;
+}
+
+#page-sales-analysis .sales-analysis-table th,
+#page-sales-analysis .sales-analysis-table td {
+  min-width: 0;
+  max-width: none;
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+#page-sales-analysis .sales-analysis-table th {
+  height: 36px;
+  font-size: 11px;
+}
+
+#page-sales-analysis .sales-analysis-table td {
+  height: 40px;
+}
+
+#page-sales-analysis .table-link {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--apple-blue);
+  font-size: 12px;
+}
+
+#page-sales-analysis .identity-pill {
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#page-sales-analysis .sales-person .hint {
+  margin-left: 6px;
+  color: var(--apple-muted);
+}
+
+#page-org-tree .org-tree-card {
+  background: var(--apple-canvas);
+}
+
+#page-org-tree .org-tree-toolbar input[type="search"],
+#page-org-tree .org-tree-toolbar .secondary {
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+#page-org-tree .org-tree-row {
+  border-radius: 10px;
+}
+
+#page-org-tree .org-tree-node.is-match > .org-tree-row {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+#page-org-tree .org-tree-children {
+  border-left-color: var(--apple-hairline);
+}
+
+#page-org-tree .org-tree-toggle {
+  border-radius: 7px;
+}
+
+#page-org-tree .org-tree-pill-root {
+  background: var(--apple-ink);
+  color: #fff;
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-/opt/hengyi-meiyuan-data}"
+PROJECT_DIR="${PROJECT_DIR:-/www/wwwroot/hymy}"
 APP_SERVICE="${APP_SERVICE:-hengyi-groupbuy-board.service}"
 PUSH_SERVICE="${PUSH_SERVICE:-hengyi-binding-push.service}"
 PUSH_TIMER="${PUSH_TIMER:-hengyi-binding-push.timer}"
@@ -16,7 +16,21 @@ if [[ ! -f "$PROJECT_DIR/.env" ]]; then
   exit 1
 fi
 
-mkdir -p "$PROJECT_DIR/.npm-cache"
+mkdir -p "$PROJECT_DIR/.npm-cache" "$PROJECT_DIR/logs"
+NODE_BIN_DIR="${NODE_BIN_DIR:-/www/server/nvm/versions/node/v22.20.0/bin}"
+NPM_BIN="${NPM_BIN:-$NODE_BIN_DIR/npm}"
+
+if [[ ! -x "$NPM_BIN" ]]; then
+  echo "未找到可执行的 npm：$NPM_BIN" >&2
+  exit 1
+fi
+
+echo "安装依赖并构建 TypeScript/Vue 生产版本..."
+cd "$PROJECT_DIR"
+NPM_CONFIG_CACHE="$PROJECT_DIR/.npm-cache" "$NPM_BIN" ci
+NPM_CONFIG_CACHE="$PROJECT_DIR/.npm-cache" "$NPM_BIN" run build
+NPM_CONFIG_CACHE="$PROJECT_DIR/.npm-cache" "$NPM_BIN" prune --omit=dev
+
 cp "$PROJECT_DIR/deploy/$APP_SERVICE" "/etc/systemd/system/$APP_SERVICE"
 cp "$PROJECT_DIR/deploy/$PUSH_SERVICE" "/etc/systemd/system/$PUSH_SERVICE"
 cp "$PROJECT_DIR/deploy/$PUSH_TIMER" "/etc/systemd/system/$PUSH_TIMER"

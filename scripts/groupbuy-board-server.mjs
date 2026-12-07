@@ -1,32 +1,46 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import Busboy from "busboy";
+
+import { createReconciliationStore } from "./reconciliation-store.mjs";
+import { createMgLoginFlow } from "./mg-center-login.mjs";
+import { execYzMgCli } from "./yz-mg-cli-runner.mjs";
+
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, "..");
 
 await loadDotEnv(path.join(projectRoot, ".env"));
+await loadDotEnv(path.join(projectRoot, ".env.local"));
 
 const env = process.env;
 const port = Number(env.GROUPBUY_BOARD_PORT || 8787);
 const host = env.GROUPBUY_BOARD_HOST || "127.0.0.1";
 const sessionCookieName = "hy_board_session";
+const challengeCookieName = "hy_mg_login_challenge";
+const mgLogin = createMgLoginFlow();
 const sessionTtlMs = Number(env.BOARD_SESSION_TTL_HOURS || 12) * 60 * 60 * 1000;
 const requestTimeoutMs = Number(env.UPSTREAM_TIMEOUT_MS || 25000);
 const maxDateRangeDays = Number(env.MAX_QUERY_RANGE_DAYS || 61);
-const loginAuditLogPath = path.join(projectRoot, "logs", "login-audit.jsonl");
+const loginAuditLogPath = path.resolve(projectRoot, env.LOGIN_AUDIT_LOG_PATH || "logs/login-audit.jsonl");
 const loginAuditLimit = Number(env.LOGIN_AUDIT_LOG_LIMIT || 300);
+const reconciliationUploadMaxBytes = Number(env.RECONCILIATION_UPLOAD_MAX_MB || 80) * 1024 * 1024;
 const sessions = new Map();
 const bindingMgTokenCache = { token: "", expiresAt: 0 };
 const bindingLiteTokenCache = { token: "", expiresAt: 0 };
 const defaultDataUrl =
   "https://api-sy-z1.meimeifa.com/salon/order/mall/groupbuy/get?page=1&page_size=100&begin_date=&end_date=&order_status=&order_by=order&salon_id=18695&query_type=1&query=&brand_id=1637";
+export const reconciliationStore = createReconciliationStore({
+  projectRoot,
+  dataRoot: path.resolve(projectRoot, env.RECONCILIATION_DATA_DIR || "data")
+});
 
 class AppError extends Error {
   constructor(message, status = 500, details = {}) {
@@ -1052,21 +1066,93 @@ function parseJson(text, message) {
   }
 }
 
+function salonCredentialCandidates(source = env) {
+  const suffixes = new Set([""]);
+  for (const key of Object.keys(source)) {
+    const match = key.match(/^MG_SALON_ACCOUNT_(\d+)$/);
+    if (match) suffixes.add(`_${match[1]}`);
+  }
+
+  return [...suffixes]
+    .sort((left, right) => {
+      if (!left) return -1;
+      if (!right) return 1;
+      return Number(left.slice(1)) - Number(right.slice(1));
+    })
+    .map((suffix) => ({
+      account: String(source[`MG_SALON_ACCOUNT${suffix}`] || "").trim(),
+      password: String(source[`MG_SALON_PASSWORD${suffix}`] || "")
+    }))
+    .filter(({ account, password }) => account && password)
+    .filter(
+      (credential, index, credentials) =>
+        credentials.findIndex(({ account }) => account === credential.account) === index
+    );
+}
+
+function boardLoginCredentialCandidates(source = env) {
+  return Object.keys(source)
+    .map((key) => {
+      const match = key.match(/^BOARD_LOGIN_ACCOUNT(?:_(\d+))?$/);
+      if (!match) return null;
+      const suffix = match[1] ? `_${match[1]}` : "";
+      return {
+        order: match[1] ? Number(match[1]) : 0,
+        account: String(source[`BOARD_LOGIN_ACCOUNT${suffix}`] || "").trim(),
+        password: String(source[`BOARD_LOGIN_PASSWORD${suffix}`] || "")
+      };
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.order - right.order)
+    .map(({ account, password }) => ({ account, password }))
+    .filter(({ account, password }) => account && password)
+    .filter(
+      (credential, index, credentials) =>
+        credentials.findIndex(({ account }) => account === credential.account) === index
+    );
+}
+
+function secretsEqual(left, right) {
+  const leftBuffer = Buffer.from(String(left));
+  const rightBuffer = Buffer.from(String(right));
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+async function withSalonCredentialFallback(run, missingMessage) {
+  const credentials = salonCredentialCandidates();
+  if (credentials.length === 0) throw new Error(missingMessage);
+
+  let lastError;
+  for (const credential of credentials) {
+    try {
+      return await run(credential);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("所有已配置的门店账号均登录失败。");
+}
+
 async function loginBySalonCli() {
   if ((env.GROUPBUY_DATA_LOGIN || "salon") !== "salon") return {};
-  if (!env.MG_SALON_ACCOUNT || !env.MG_SALON_PASSWORD) {
-    throw new Error("缺少绑定推送同一套 MG_SALON_ACCOUNT 或 MG_SALON_PASSWORD，无法登录拼团数据源。");
-  }
-  const { stdout } = await execFileAsync(
-    "npx",
-    ["-y", "yz-mg-cli@latest", "salon-login", "--field", "all"],
-    {
-      env: process.env,
-      timeout: 30000,
-      maxBuffer: 1024 * 1024 * 5
-    }
+  return withSalonCredentialFallback(
+    async ({ account, password }) => {
+      const { stdout } = await execYzMgCli(
+        ["salon-login", "--field", "all"],
+        {
+          env: {
+            ...process.env,
+            MG_SALON_ACCOUNT: account,
+            MG_SALON_PASSWORD: password
+          },
+          timeout: 30000,
+          maxBuffer: 1024 * 1024 * 5
+        }
+      );
+      return parseJson(stdout, "salon-login 返回不是 JSON。");
+    },
+    "缺少 MG_SALON_ACCOUNT / MG_SALON_PASSWORD（或编号账号），无法登录拼团数据源。"
   );
-  return parseJson(stdout, "salon-login 返回不是 JSON。");
 }
 
 async function loginByMgCli() {
@@ -1077,9 +1163,8 @@ async function loginByMgCli() {
     return bindingMgTokenCache.token;
   }
 
-  const { stdout } = await execFileAsync(
-    "npx",
-    ["-y", "yz-mg-cli@latest", "login", "--field", "all"],
+  const { stdout } = await execYzMgCli(
+    ["login", "--field", "all"],
     {
       env: {
         ...process.env,
@@ -1144,43 +1229,38 @@ async function fetchLiteJson(pathname, body) {
 }
 
 async function loginByLiteBackend() {
-  if (!env.MG_SALON_ACCOUNT || !env.MG_SALON_PASSWORD) {
-    throw new Error("缺少 MG_SALON_ACCOUNT 或 MG_SALON_PASSWORD，无法自动登录拼团后台。");
-  }
-
   const dataUrl = env.GROUPBUY_DATA_URL || defaultDataUrl;
   const salonId = searchParamFromUrl(dataUrl, "salon_id") || env.GROUPBUY_SALON_ID || "";
   const brandId = searchParamFromUrl(dataUrl, "brand_id") || env.GROUPBUY_BRAND_ID || "";
-  const login = await fetchLiteJson("/common/loginCenter", {
-    account: env.MG_SALON_ACCOUNT,
-    password: env.MG_SALON_PASSWORD
-  });
-  const loginToken = loginValue(login, ["response.token", "token"]);
-  if (!loginToken) throw new AppError("拼团后台自动登录未返回 token。", 502);
+  return withSalonCredentialFallback(
+    async ({ account, password }) => {
+      const login = await fetchLiteJson("/common/loginCenter", { account, password });
+      const loginToken = loginValue(login, ["response.token", "token"]);
+      if (!loginToken) throw new AppError("拼团后台自动登录未返回 token。", 502);
 
-  let token = loginToken;
-  if (salonId && brandId) {
-    const toggled = await fetchLiteJson("/common/toggle", {
-      token: loginToken,
-      salon_id: salonId,
-      brand_id: brandId,
-      dest_salon_id: salonId,
-      dest_brand_id: brandId
-    });
-    token = loginValue(toggled, ["response.token", "token"]) || loginToken;
-  }
+      let token = loginToken;
+      if (salonId && brandId) {
+        const toggled = await fetchLiteJson("/common/toggle", {
+          token: loginToken,
+          salon_id: salonId,
+          brand_id: brandId,
+          dest_salon_id: salonId,
+          dest_brand_id: brandId
+        });
+        token = loginValue(toggled, ["response.token", "token"]) || loginToken;
+      }
 
-  return {
-    token,
-    sessionToken: randomUUID(),
-    source: "lite-login"
-  };
+      return {
+        token,
+        sessionToken: randomUUID(),
+        source: "lite-login"
+      };
+    },
+    "缺少 MG_SALON_ACCOUNT / MG_SALON_PASSWORD（或编号账号），无法自动登录拼团后台。"
+  );
 }
 
 async function loginByBindingLiteBackend() {
-  if (!env.MG_SALON_ACCOUNT || !env.MG_SALON_PASSWORD) {
-    throw new AppError("缺少 MG_SALON_ACCOUNT 或 MG_SALON_PASSWORD，无法登录绑定数据源。", 500);
-  }
   if (bindingLiteTokenCache.token && bindingLiteTokenCache.expiresAt > Date.now()) {
     return bindingLiteTokenCache.token;
   }
@@ -1188,24 +1268,24 @@ async function loginByBindingLiteBackend() {
   const dataUrl = env.BINDING_DATA_URL || "";
   const salonId = searchParamFromUrl(dataUrl, "salon_id") || env.BINDING_SALON_ID || "";
   const brandId = searchParamFromUrl(dataUrl, "brand_id") || env.BINDING_BRAND_ID || "";
-  const login = await fetchLiteJson("/common/loginCenter", {
-    account: env.MG_SALON_ACCOUNT,
-    password: env.MG_SALON_PASSWORD
-  });
-  const loginToken = loginValue(login, ["response.token", "token"]);
-  if (!loginToken) throw new AppError("绑定数据源自动登录未返回 token。", 502);
+  const token = await withSalonCredentialFallback(
+    async ({ account, password }) => {
+      const login = await fetchLiteJson("/common/loginCenter", { account, password });
+      const loginToken = loginValue(login, ["response.token", "token"]);
+      if (!loginToken) throw new AppError("绑定数据源自动登录未返回 token。", 502);
 
-  let token = loginToken;
-  if (salonId && brandId) {
-    const toggled = await fetchLiteJson("/common/toggle", {
-      token: loginToken,
-      salon_id: salonId,
-      brand_id: brandId,
-      dest_salon_id: salonId,
-      dest_brand_id: brandId
-    });
-    token = loginValue(toggled, ["response.token", "token"]) || loginToken;
-  }
+      if (!salonId || !brandId) return loginToken;
+      const toggled = await fetchLiteJson("/common/toggle", {
+        token: loginToken,
+        salon_id: salonId,
+        brand_id: brandId,
+        dest_salon_id: salonId,
+        dest_brand_id: brandId
+      });
+      return loginValue(toggled, ["response.token", "token"]) || loginToken;
+    },
+    "缺少 MG_SALON_ACCOUNT / MG_SALON_PASSWORD（或编号账号），无法登录绑定数据源。"
+  );
 
   bindingLiteTokenCache.token = token;
   bindingLiteTokenCache.expiresAt = Date.now() + Number(env.BINDING_LITE_TOKEN_TTL_MS || 10 * 60 * 1000);
@@ -1216,14 +1296,30 @@ async function verifySalonAccount(account, password) {
   if (!account || !password) {
     throw new Error("请输入门店系统账号和密码。");
   }
-  const { stdout } = await execFileAsync(
-    "npx",
-    ["-y", "yz-mg-cli@latest", "salon-login", "--field", "all"],
+
+  const configuredCredential = boardLoginCredentialCandidates().find(
+    (credential) => credential.account === account
+  );
+  let upstreamAccount = account;
+  let upstreamPassword = password;
+  if (configuredCredential) {
+    if (!secretsEqual(password, configuredCredential.password)) {
+      throw new AppError("账号或密码错误。", 401);
+    }
+    upstreamAccount = String(env.MG_SALON_ACCOUNT || "").trim();
+    upstreamPassword = String(env.MG_SALON_PASSWORD || "");
+    if (!upstreamAccount || !upstreamPassword) {
+      throw new AppError("系统数据服务账号未配置，暂时无法登录。", 503);
+    }
+  }
+
+  const { stdout } = await execYzMgCli(
+    ["salon-login", "--field", "all"],
     {
       env: {
         ...process.env,
-        MG_SALON_ACCOUNT: account,
-        MG_SALON_PASSWORD: password
+        MG_SALON_ACCOUNT: upstreamAccount,
+        MG_SALON_PASSWORD: upstreamPassword
       },
       timeout: 30000,
       maxBuffer: 1024 * 1024 * 5
@@ -1438,8 +1534,8 @@ async function fetchPayloadOnce(filters, session = {}, credentialOverrides = {})
   const currentCredentials = groupbuyCredentials(login, session, credentialOverrides);
   if (!currentCredentials.token || !currentCredentials.sessionToken) {
     login = {
-      ...(await loginBySalonCli()),
-      ...login
+      ...login,
+      ...(await loginBySalonCli())
     };
   }
   const dataUrl = withGroupbuyFilters(env.GROUPBUY_DATA_URL || defaultDataUrl, filters);
@@ -1849,6 +1945,15 @@ async function textResponse(res, status, text, type = "text/plain; charset=utf-8
   res.end(text);
 }
 
+async function bufferResponse(res, status, buffer, type, headers = {}) {
+  res.writeHead(status, {
+    "content-type": type,
+    "content-length": buffer.length,
+    ...headers
+  });
+  res.end(buffer);
+}
+
 function parseCookies(req) {
   return String(req.headers.cookie || "")
     .split(";")
@@ -1875,19 +1980,36 @@ function currentSession(req) {
   return { id, ...session };
 }
 
+function appendCookie(res, value) {
+  const previous = res.getHeader("set-cookie") || [];
+  res.setHeader("set-cookie", [...(Array.isArray(previous) ? previous : [previous]), value]);
+}
+
 function setSessionCookie(res, id) {
-  const maxAge = Math.floor(sessionTtlMs / 1000);
-  res.setHeader(
-    "set-cookie",
-    `${sessionCookieName}=${encodeURIComponent(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`
-  );
+  appendCookie(res, `${sessionCookieName}=${encodeURIComponent(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(sessionTtlMs / 1000)}`);
 }
 
 function clearSessionCookie(res) {
-  res.setHeader(
-    "set-cookie",
-    `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
-  );
+  appendCookie(res, `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+function clearChallengeCookie(req, res) {
+  mgLogin.cancel(parseCookies(req)[challengeCookieName] || "");
+  appendCookie(res, `${challengeCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+function setChallengeCookie(req, res, id) {
+  const secure = req.socket.encrypted || req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  appendCookie(res, `${challengeCookieName}=${encodeURIComponent(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=300${secure}`);
+}
+
+async function completeMgLogin(req, res, account) {
+  const id = randomBytes(24).toString("hex");
+  sessions.set(id, { account, createdAt: Date.now(), expiresAt: Date.now() + sessionTtlMs });
+  clearChallengeCookie(req, res);
+  await recordSuccessfulLogin(req, { account });
+  setSessionCookie(res, id);
+  await jsonResponse(res, 200, { ok: true });
 }
 
 function normalizeIp(value) {
@@ -2035,6 +2157,70 @@ async function readJsonBody(req) {
   return JSON.parse(text);
 }
 
+async function readMultipartFile(req) {
+  return new Promise((resolve, reject) => {
+    let parser;
+    try {
+      parser = Busboy({
+        headers: req.headers,
+        limits: {
+          files: 1,
+          fileSize: reconciliationUploadMaxBytes,
+          fields: 4
+        }
+      });
+    } catch (error) {
+      reject(new AppError("上传请求格式不正确。", 400));
+      return;
+    }
+
+    let upload = null;
+    let uploadError = null;
+    parser.on("file", (fieldName, file, info) => {
+      if (fieldName !== "file" || upload) {
+        file.resume();
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      file.on("data", (chunk) => {
+        size += chunk.length;
+        chunks.push(chunk);
+      });
+      file.on("limit", () => {
+        uploadError = new AppError(
+          `Excel 文件不能超过 ${Math.round(reconciliationUploadMaxBytes / 1024 / 1024)} MB。`,
+          413
+        );
+      });
+      file.on("end", () => {
+        upload = {
+          filename: info.filename || "upload.xlsx",
+          mimeType: info.mimeType || "application/octet-stream",
+          size,
+          buffer: Buffer.concat(chunks)
+        };
+      });
+    });
+    parser.on("filesLimit", () => {
+      uploadError = new AppError("每次只能上传一个 Excel 文件。", 400);
+    });
+    parser.on("error", (error) => reject(new AppError(`读取上传文件失败：${error.message || error}`, 400)));
+    parser.on("close", () => {
+      if (uploadError) {
+        reject(uploadError);
+        return;
+      }
+      if (!upload) {
+        reject(new AppError("请选择要上传的 Excel 文件。", 400));
+        return;
+      }
+      resolve(upload);
+    });
+    req.pipe(parser);
+  });
+}
+
 function loginPage() {
   return `<!doctype html>
 <html lang="zh-CN">
@@ -2143,6 +2329,8 @@ function loginPage() {
         color: #b42318;
         font-size: 13px;
       }
+      #verifyLink { display: block; margin-top: 12px; color: var(--brand); word-break: break-all; }
+      #retryBtn { background: #fff; color: var(--brand); box-shadow: none; }
       .note {
         margin-top: 18px;
         padding-top: 16px;
@@ -2159,23 +2347,108 @@ function loginPage() {
         <div class="mark">HY</div>
         <div>
           <h1>恒奕美源数据后台</h1>
-          <div class="sub">请使用门店系统账号登录</div>
+          <div class="sub">请使用 MG 账号登录</div>
         </div>
       </div>
-      <label for="account">门店系统账号</label>
+      <div id="credentialStep">
+      <label for="account">MG 账号或手机号</label>
       <input id="account" autocomplete="username" required />
       <label for="password">密码</label>
       <input id="password" type="password" autocomplete="current-password" required />
       <button id="submitBtn" type="submit">登录后台</button>
+      </div>
+      <div id="challengeStep" hidden>
+        <p id="verifyStatus">请在新打开的页面完成微信验证。</p>
+        <a id="verifyLink" target="_blank" rel="noopener noreferrer">打开微信验证页面</a>
+        <p>在微信内打开链接也可验证，完成后此页会自动登录。</p>
+        <div id="smsStep" hidden>
+          <button id="sendSms" type="button">发送短信验证码</button>
+          <div id="smsCodeStep" hidden>
+            <label for="smsCode">短信验证码</label>
+            <input id="smsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="4 位数字" />
+            <button id="verifySms" type="button">验证并登录</button>
+          </div>
+        </div>
+        <button id="retryBtn" type="button">重新登录</button>
+      </div>
       <div class="message" id="message"></div>
-      <div class="note">登录会由本地服务调用门店系统校验；账号密码不会写入浏览器页面或看板接口。</div>
+      <div class="note">账号密码在服务端校验；完成微信或短信验证后才会登录后台。</div>
     </form>
     <script>
       const form = document.getElementById("loginForm");
       const button = document.getElementById("submitBtn");
       const message = document.getElementById("message");
+      const credentialStep = document.getElementById("credentialStep");
+      const challengeStep = document.getElementById("challengeStep");
+      const smsStep = document.getElementById("smsStep");
+      const smsCodeStep = document.getElementById("smsCodeStep");
+      let pollTimer;
+      let polling = false;
+      async function challengeRequest(path, body) {
+        const response = await fetch("/api/login/challenge/" + path, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {})
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          const error = new Error(data.error || "验证失败");
+          error.status = response.status;
+          throw error;
+        }
+        return data;
+      }
+      function showChallenge(data) {
+        credentialStep.hidden = true;
+        challengeStep.hidden = false;
+        document.getElementById("verifyLink").href = data.loginPageUrl;
+        smsStep.hidden = !data.smsAvailable;
+        smsCodeStep.hidden = true;
+        document.getElementById("verifyStatus").textContent = "请在新打开的页面完成微信验证。";
+        clearInterval(pollTimer);
+        pollTimer = setInterval(poll, 2000);
+      }
+      function finish(data) {
+        if (data.ok) { clearInterval(pollTimer); location.href = "/groupbuy"; return; }
+        if (data.status === "need_bind") document.getElementById("verifyStatus").textContent = "请在微信验证页面完成账号绑定。";
+      }
+      async function poll() {
+        if (polling || challengeStep.hidden || document.visibilityState === "hidden") return;
+        polling = true;
+        try { finish(await challengeRequest("poll")); }
+        catch (error) {
+          message.textContent = error.message || "微信验证失败";
+          if (error.status === 401 || error.status === 410) {
+            clearInterval(pollTimer); challengeStep.hidden = true; credentialStep.hidden = false;
+          }
+        } finally { polling = false; }
+      }
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
+      document.getElementById("retryBtn").addEventListener("click", async (event) => {
+        clearInterval(pollTimer); event.target.disabled = true;
+        try { await challengeRequest("cancel"); } catch {}
+        challengeStep.hidden = true; credentialStep.hidden = false; message.textContent = "";
+        event.target.disabled = false;
+      });
+      document.getElementById("sendSms").addEventListener("click", async (event) => {
+        event.target.disabled = true;
+        try {
+          const data = await challengeRequest("sms/send");
+          if (!data.sent) throw new Error("短信发送失败");
+          smsCodeStep.hidden = false;
+          document.getElementById("verifyStatus").textContent = "验证码已发送至 " + (data.maskedPhone || "绑定手机");
+        } catch (error) { message.textContent = error.message || "短信发送失败"; }
+        finally { event.target.disabled = false; }
+      });
+      document.getElementById("verifySms").addEventListener("click", async (event) => {
+        const code = document.getElementById("smsCode").value;
+        if (!/^\\d{4}$/.test(code)) { message.textContent = "请输入 4 位短信验证码"; return; }
+        event.target.disabled = true;
+        try { finish(await challengeRequest("sms/verify", { code })); }
+        catch (error) { message.textContent = error.message || "短信验证失败"; }
+        finally { event.target.disabled = false; }
+      });
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        clearInterval(pollTimer);
         message.textContent = "";
         button.disabled = true;
         button.textContent = "正在校验";
@@ -2190,14 +2463,20 @@ function loginPage() {
           });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || "登录失败");
-          location.href = "/groupbuy";
+          if (response.status === 202) showChallenge(data);
+          else finish(data);
         } catch (error) {
           message.textContent = error.message || "登录失败，请重试";
         } finally {
+          document.getElementById("password").value = "";
           button.disabled = false;
           button.textContent = "登录后台";
         }
       });
+      fetch("/api/login/challenge", { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => { if (data) showChallenge(data); })
+        .catch(() => {});
     </script>
   </body>
 </html>`;
@@ -2482,32 +2761,62 @@ async function handleRequest(req, res) {
       return;
     }
 
+    if (url.pathname.startsWith("/api/login")) res.setHeader("cache-control", "no-store");
+
     if (url.pathname === "/api/login" && req.method === "POST") {
       const body = await readJsonBody(req);
-      const account = String(body.account || "").trim();
-      const password = String(body.password || "");
-      const user = await verifySalonAccount(account, password);
-      const id = randomBytes(24).toString("hex");
-      sessions.set(id, {
-        account: user.account,
-        token: user.token,
-        accessToken: user.accessToken,
-        sessionToken: user.sessionToken,
-        salonId: user.salonId,
-        brandId: user.brandId,
-        zoneId: user.zoneId,
-        createdAt: Date.now(),
-        expiresAt: Date.now() + sessionTtlMs
-      });
-      await recordSuccessfulLogin(req, user);
-      setSessionCookie(res, id);
+      clearChallengeCookie(req, res);
+      const result = await mgLogin.start(String(body.account || "").trim(), String(body.password || ""));
+      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
+      else {
+        setChallengeCookie(req, res, result.id);
+        await jsonResponse(res, 202, {
+          status: result.status,
+          loginPageUrl: result.loginPageUrl,
+          smsAvailable: result.smsAvailable,
+          maskedPhone: result.maskedPhone,
+          expiresAt: result.expiresAt
+        });
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/login/challenge" && req.method === "GET") {
+      const id = parseCookies(req)[challengeCookieName];
+      await jsonResponse(res, id ? 200 : 404, id ? mgLogin.get(id) : { error: "没有待验证的登录。" });
+      return;
+    }
+
+    if (url.pathname === "/api/login/challenge/cancel" && req.method === "POST") {
+      clearChallengeCookie(req, res);
       await jsonResponse(res, 200, { ok: true });
+      return;
+    }
+
+    if (url.pathname === "/api/login/challenge/poll" && req.method === "POST") {
+      const result = await mgLogin.poll(parseCookies(req)[challengeCookieName] || "");
+      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
+      else await jsonResponse(res, 200, result);
+      return;
+    }
+
+    if (url.pathname === "/api/login/challenge/sms/send" && req.method === "POST") {
+      await jsonResponse(res, 200, await mgLogin.sendSms(parseCookies(req)[challengeCookieName] || ""));
+      return;
+    }
+
+    if (url.pathname === "/api/login/challenge/sms/verify" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const result = await mgLogin.verifySms(parseCookies(req)[challengeCookieName] || "", String(body.code || ""));
+      if (result.status === "authorized") await completeMgLogin(req, res, result.account);
+      else await jsonResponse(res, 200, result);
       return;
     }
 
     if (url.pathname === "/logout") {
       const session = currentSession(req);
       if (session?.id) sessions.delete(session.id);
+      clearChallengeCookie(req, res);
       clearSessionCookie(res);
       redirectResponse(res, "/login");
       return;
@@ -2537,6 +2846,75 @@ async function handleRequest(req, res) {
     if (url.pathname === "/api/login-logs") {
       const limit = Number(url.searchParams.get("limit") || loginAuditLimit);
       await jsonResponse(res, 200, { logs: await readLoginAuditLogs(limit) });
+      return;
+    }
+
+    if (url.pathname === "/api/reconciliation/status" && req.method === "GET") {
+      await jsonResponse(res, 200, reconciliationStore.status());
+      return;
+    }
+
+    if (url.pathname === "/api/reconciliation/records" && req.method === "GET") {
+      const result = reconciliationStore.listRecords({
+        sourceType: String(url.searchParams.get("type") || ""),
+        page: Number(url.searchParams.get("page") || 1),
+        pageSize: Number(url.searchParams.get("page_size") || 20),
+        query: String(url.searchParams.get("query") || ""),
+        billNo: String(url.searchParams.get("bill_no") || ""),
+        cardNo: String(url.searchParams.get("card_no") || ""),
+        beginDate: String(url.searchParams.get("begin_date") || ""),
+        endDate: String(url.searchParams.get("end_date") || "")
+      });
+      await jsonResponse(res, 200, result);
+      return;
+    }
+
+    if (url.pathname === "/api/reconciliation/processed/records" && req.method === "GET") {
+      const result = reconciliationStore.listProcessedRecords({
+        page: Number(url.searchParams.get("page") || 1),
+        pageSize: Number(url.searchParams.get("page_size") || 20),
+        query: String(url.searchParams.get("query") || ""),
+        billNo: String(url.searchParams.get("bill_no") || ""),
+        cardNo: String(url.searchParams.get("card_no") || ""),
+        beginDate: String(url.searchParams.get("begin_date") || ""),
+        endDate: String(url.searchParams.get("end_date") || ""),
+        status: String(url.searchParams.get("status") || "all")
+      });
+      await jsonResponse(res, 200, result);
+      return;
+    }
+
+    if (url.pathname === "/api/reconciliation/processed/export" && req.method === "GET") {
+      const exported = await reconciliationStore.exportProcessedWorkbook({
+        query: String(url.searchParams.get("query") || ""),
+        billNo: String(url.searchParams.get("bill_no") || ""),
+        cardNo: String(url.searchParams.get("card_no") || ""),
+        beginDate: String(url.searchParams.get("begin_date") || ""),
+        endDate: String(url.searchParams.get("end_date") || ""),
+        status: String(url.searchParams.get("status") || "all")
+      });
+      await bufferResponse(
+        res,
+        200,
+        exported.buffer,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        {
+          "content-disposition": `attachment; filename="processed-redemptions.xlsx"; filename*=UTF-8''${encodeURIComponent(exported.filename)}`,
+          "cache-control": "no-store"
+        }
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/reconciliation/import" && req.method === "POST") {
+      const sourceType = String(url.searchParams.get("type") || "");
+      const upload = await readMultipartFile(req);
+      const result = await reconciliationStore.importWorkbook({
+        sourceType,
+        filename: upload.filename,
+        buffer: upload.buffer
+      });
+      await jsonResponse(res, 200, result);
       return;
     }
 
@@ -2582,17 +2960,41 @@ async function handleRequest(req, res) {
     await jsonResponse(res, status, {
       error: error.message || String(error),
       status,
-      retryable: status >= 500
+      retryable: status >= 500,
+      ...(error.details && Object.keys(error.details).length ? { details: error.details } : {})
     });
   }
 }
 
-const server = createServer(handleRequest);
-server.on("error", (error) => {
-  console.error(`服务启动失败：${error.message || error}`);
-  process.exitCode = 1;
-});
-server.listen(port, host, () => {
-  const displayHost = host === "0.0.0.0" ? "127.0.0.1" : host;
-  console.log(`拼团数据看板已启动：http://${displayHost}:${port}/groupbuy`);
-});
+export {
+  AppError,
+  boardLoginCredentialCandidates,
+  buildBindingBoard,
+  buildBoard,
+  dateRangeFromSearch,
+  bindingDateRangeFromSearch,
+  fetchBindingPayload,
+  fetchPayload,
+  loginPage,
+  logsPage,
+  readLoginAuditLogs,
+  recordSuccessfulLogin,
+  saveGroupbuyCredentials,
+  salonCredentialCandidates,
+  refreshGroupbuyCredentials,
+  verifySalonAccount
+};
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  const server = createServer(handleRequest);
+  server.on("error", (error) => {
+    console.error(`服务启动失败：${error.message || error}`);
+    process.exitCode = 1;
+  });
+  server.listen(port, host, () => {
+    const displayHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+    console.log(`拼团数据看板已启动：http://${displayHost}:${port}/groupbuy`);
+  });
+}

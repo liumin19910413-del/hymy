@@ -1,0 +1,650 @@
+    <script>
+      if (window.location.protocol === "file:") {
+        window.location.replace("https://ai1688.tech/hymy/");
+      }
+    </script>
+    <div class="app">
+      <aside>
+        <div class="brand">
+          <div class="brand-mark">HY</div>
+          <div>
+            <div class="brand-title">恒奕美源</div>
+            <div class="brand-sub">商户数据后台</div>
+          </div>
+        </div>
+        <nav class="page-nav" aria-label="页面切换">
+          <div class="nav-group expanded" data-nav-group="reconciliation">
+            <button class="page-tab nav-parent active" type="button" data-page="reconciliation" aria-expanded="true" aria-controls="nav-submenu-reconciliation">团购核销</button>
+            <div class="nav-submenu" id="nav-submenu-reconciliation" aria-label="团购核销表格">
+              <button class="nav-submenu-item" type="button" data-reconciliation-source="sales">销售原表</button>
+              <button class="nav-submenu-item" type="button" data-reconciliation-source="redemption">核销原表</button>
+              <button class="nav-submenu-item active" type="button" data-reconciliation-source="processed">处理后的核销表</button>
+            </div>
+          </div>
+          <div class="nav-group expanded" data-nav-group="sales-analysis" data-nav-always-expanded="1">
+            <button class="page-tab nav-parent" type="button" data-page="sales-analysis" aria-expanded="true" aria-controls="nav-submenu-sales-analysis">销售分析</button>
+            <div class="nav-submenu" id="nav-submenu-sales-analysis" aria-label="销售分析视角">
+              <button class="nav-submenu-item active" type="button" data-sales-view="shop">店家视角</button>
+              <button class="nav-submenu-item" type="button" data-sales-view="cobuilder">共建视角</button>
+              <button class="nav-submenu-item" type="button" data-sales-view="course">套餐视角</button>
+              <button class="nav-submenu-item" type="button" data-sales-view="orders">订单视角</button>
+            </div>
+          </div>
+          <button class="page-tab" type="button" data-page="order-reconciliation">订单对账</button>
+          <div class="nav-group" data-nav-group="groupbuy">
+            <button class="page-tab nav-parent" type="button" data-page="groupbuy" aria-expanded="false" aria-controls="nav-submenu-groupbuy">拼团订单</button>
+            <div class="nav-submenu" id="nav-submenu-groupbuy" aria-label="拼团订单分类" hidden>
+              <button class="nav-submenu-item active" type="button" data-groupbuy-tab="spu">拼团汇总</button>
+              <button class="nav-submenu-item" type="button" data-groupbuy-tab="detail">未成团</button>
+              <button class="nav-submenu-item" type="button" data-groupbuy-tab="success">已成团</button>
+              <button class="nav-submenu-item" type="button" data-groupbuy-tab="ranking">团长排行</button>
+            </div>
+          </div>
+          <button class="page-tab" type="button" data-page="binding">绑定数据</button>
+          <button class="page-tab" type="button" data-page="org-tree" hidden>组织关系图</button>
+        </nav>
+      </aside>
+
+      <div class="main">
+        <header>
+          <div class="topbar">
+            <div>
+              <h1 id="pageTitle">恒奕美源团购核销</h1>
+              <div class="sub" id="subtitle">正在读取处理后的核销表</div>
+            </div>
+            <div class="top-actions">
+              <button class="primary" id="refreshBtn" type="button">刷新数据</button>
+              <a
+                class="secondary member-system-link"
+                href="/ai-member-system"
+                data-app-path="/ai-member-system"
+                target="_blank"
+                rel="noopener noreferrer"
+              >登录恒奕美源AI会员系统</a>
+              <a class="secondary" href="/logs" data-app-path="/logs">查看日志</a>
+              <a class="secondary" href="/logout" data-app-path="/logout">退出登录</a>
+            </div>
+          </div>
+        </header>
+
+        <main>
+          <div class="page" id="page-groupbuy">
+            <div class="filters filters-with-search" aria-label="拼团筛选">
+              <div class="date-filter-group">
+                <div class="field">
+                  <label for="beginDateInput">开始日期</label>
+                  <input id="beginDateInput" type="date" />
+                </div>
+                <div class="field">
+                  <label for="endDateInput">结束日期</label>
+                  <input id="endDateInput" type="date" />
+                </div>
+                <div class="date-quick-actions" aria-label="快捷选择拼团时间">
+                  <button type="button" data-date-target="groupbuy" data-date-preset="today">今日</button>
+                  <button type="button" data-date-target="groupbuy" data-date-preset="yesterday">昨日</button>
+                  <button type="button" data-date-target="groupbuy" data-date-preset="current-month">本月</button>
+                  <button type="button" data-date-target="groupbuy" data-date-preset="previous-month">上月</button>
+                </div>
+              </div>
+              <div class="filter-search-actions">
+                <div class="field search-field">
+                  <label for="productSearchInput">拼团商品名</label>
+                  <input id="productSearchInput" placeholder="搜索拼团商品" />
+                </div>
+                <button class="primary" id="applyGroupbuyFilterBtn" type="button">查询</button>
+              </div>
+            </div>
+
+            <div class="metrics" id="groupbuyMetrics"></div>
+            <div id="groupbuyNotice"></div>
+
+            <section>
+              <div class="board-shell">
+                <div>
+                  <div class="tab-panel active" id="panel-spu">
+                    <div class="section-head">
+                      <div>
+                        <h2>拼团汇总</h2>
+                        <div class="hint" id="spuHint">按拼团商品名汇总本月全部拼团订单</div>
+                      </div>
+                    </div>
+                    <div class="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>拼团商品名</th>
+                            <th style="width: 92px">开团数</th>
+                            <th style="width: 92px">订单数</th>
+                            <th style="width: 108px">金额</th>
+                            <th style="width: 92px">已成团</th>
+                            <th style="width: 92px">未成团</th>
+                            <th style="width: 92px">成团率</th>
+                          </tr>
+                        </thead>
+                        <tbody id="spuRows"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="tab-panel" id="panel-detail">
+                    <div class="section-head">
+                      <div>
+                        <h2>未成团</h2>
+                        <div class="hint" id="detailHint">支持按团长、手机号、标题搜索</div>
+                      </div>
+                      <button class="ghost-button" id="exportPendingBtn" type="button">导出 Excel</button>
+                    </div>
+                    <div class="toolbar">
+                      <input id="searchInput" placeholder="搜索团长 / 手机号 / 标题" />
+                    </div>
+                    <div class="leader-list" id="detailRows"></div>
+                    <div class="pager" id="detailPager"></div>
+                  </div>
+
+                  <div class="tab-panel" id="panel-success">
+                    <div class="section-head">
+                      <div>
+                        <h2>已成团列表</h2>
+                        <div class="hint" id="successHint">显示当前范围内已成团团长</div>
+                      </div>
+                      <button class="ghost-button" id="exportSuccessBtn" type="button">导出 Excel</button>
+                    </div>
+                    <div class="leader-list" id="successList"></div>
+                    <div class="pager" id="successPager"></div>
+                  </div>
+
+                  <div class="tab-panel" id="panel-ranking">
+                    <div class="section-head">
+                      <div>
+                        <h2>团长订单排行榜</h2>
+                        <div class="hint" id="rankingHint">按团长手机号合并统计有效订单</div>
+                      </div>
+                      <div class="section-actions">
+                        <button class="ghost-button" id="exportRankingDetailBtn" type="button">导出客户明细</button>
+                        <button class="ghost-button" id="exportRankingBtn" type="button">导出 Excel</button>
+                      </div>
+                    </div>
+                    <div class="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th style="width: 72px">排名</th>
+                            <th>团长</th>
+                            <th style="width: 132px">手机号</th>
+                            <th style="width: 104px">有效订单数</th>
+                            <th style="width: 112px">有效金额</th>
+                            <th style="width: 92px">开团数</th>
+                            <th style="width: 92px">已成团数</th>
+                            <th style="width: 92px">未成团数</th>
+                            <th style="width: 150px">最近出单时间</th>
+                          </tr>
+                        </thead>
+                        <tbody id="rankingRows"></tbody>
+                      </table>
+                    </div>
+                    <div class="pager" id="rankingPager"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="page" id="page-binding">
+            <div class="filters binding-filters" aria-label="绑定数据筛选">
+              <div class="date-filter-group">
+                <div class="field">
+                  <label for="bindingBeginDateInput">开始日期</label>
+                  <input id="bindingBeginDateInput" type="date" />
+                </div>
+                <div class="field">
+                  <label for="bindingEndDateInput">结束日期</label>
+                  <input id="bindingEndDateInput" type="date" />
+                </div>
+                <div class="date-quick-actions" aria-label="快捷选择绑定时间">
+                  <button type="button" data-date-target="binding" data-date-preset="today">今日</button>
+                  <button type="button" data-date-target="binding" data-date-preset="yesterday">昨日</button>
+                  <button type="button" data-date-target="binding" data-date-preset="current-month">本月</button>
+                  <button type="button" data-date-target="binding" data-date-preset="previous-month">上月</button>
+                </div>
+              </div>
+              <div class="filter-search-actions">
+                <button class="primary" id="applyBindingFilterBtn" type="button">查询</button>
+              </div>
+            </div>
+
+            <div class="metrics" id="bindingMetrics"></div>
+            <div id="bindingNotice"></div>
+
+            <section>
+              <div class="section-head">
+                <div>
+                  <h2>合伙人绑定数据</h2>
+                  <div class="hint" id="bindingHint">默认按区间绑定总数降序，每页 20 条</div>
+                </div>
+                <div class="segmented" aria-label="绑定数据排序">
+                  <button type="button" data-binding-sort="yesterday">昨日</button>
+                  <button class="active" type="button" data-binding-sort="range">区间</button>
+                  <button type="button" data-binding-sort="cumulative">累计</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width: 72px">排名</th>
+                      <th>合伙人</th>
+                      <th style="width: 210px">累计</th>
+                      <th style="width: 210px">昨日</th>
+                      <th style="width: 210px" id="bindingRangeHead">区间</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bindingRows"></tbody>
+                </table>
+              </div>
+              <div class="pager" id="bindingPager"></div>
+            </section>
+          </div>
+
+          <div class="page" id="page-sales-analysis">
+            <section class="reconciliation-table-card sales-analysis-card">
+              <div class="section-head reconciliation-head">
+                <div>
+                  <h2 id="salesTableTitle">店家视角</h2>
+                  <div class="hint" id="salesHint">
+                    <span class="latest-record-indicator sales-sync-badge" id="salesSyncBadge">
+                      <span>数据截止</span>
+                      <strong>待同步</strong>
+                    </span>
+                    <span class="reconciliation-range-summary">如需最新数据，请点击右上角「刷新数据」拉取。</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="reconciliation-action-bar">
+                <div class="processed-date-filter" id="salesDateFilter">
+                  <span class="toolbar-label">销售时间</span>
+                  <input id="salesBeginDateInput" type="date" aria-label="销售开始日期" />
+                  <span class="date-divider">至</span>
+                  <input id="salesEndDateInput" type="date" aria-label="销售结束日期" />
+                  <div class="date-quick-actions compact" aria-label="快捷选择销售时间">
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="today">今日</button>
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="yesterday">昨日</button>
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="current-month">本月</button>
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="previous-month">上月</button>
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="last-two-months">近两月</button>
+                    <button type="button" data-date-target="sales-analysis" data-date-preset="current-year">本年</button>
+                  </div>
+                </div>
+                <div class="reconciliation-search-tools sales-search-tools">
+                  <div class="sales-course-picker" id="salesCoursePicker">
+                    <button class="sales-course-picker-btn" id="salesCoursePickerBtn" type="button" aria-label="套餐名称" aria-haspopup="listbox" aria-expanded="false">全部套餐</button>
+                    <div class="sales-course-menu" id="salesCourseMenu" hidden>
+                      <input id="salesCourseSearch" type="search" placeholder="搜索套餐名称" autocomplete="off" />
+                      <div class="sales-course-menu-actions">
+                        <button type="button" id="salesCourseClearBtn">清空</button>
+                      </div>
+                      <div class="sales-course-list" id="salesCourseList" role="listbox" aria-multiselectable="true"></div>
+                    </div>
+                  </div>
+                  <span id="salesKeywordField" hidden>
+                    <label id="salesKeywordLabel" for="salesKeywordInput">共建 / 上级</label>
+                    <input id="salesKeywordInput" aria-labelledby="salesKeywordLabel" placeholder="共建或上级的姓名、手机号" />
+                  </span>
+                  <span id="salesOrderFilters" hidden>
+                    <span class="toolbar-label">会员身份</span>
+                    <select id="salesRoleInput" aria-label="会员身份">
+                      <option value="">全部身份</option>
+                      <option value="cobuilder_member">共建的客户</option>
+                      <option value="cobuilder_self_buy">共建自己购买</option>
+                      <option value="shop_member">店家的客户</option>
+                      <option value="shop_self_buy">店家自己购买</option>
+                      <option value="unmatched">未归属</option>
+                    </select>
+                    <input id="salesCobuilderKeywordInput" aria-label="所属共建" placeholder="所属共建 / 手机号" />
+                    <input id="salesShopKeywordInput" aria-label="所属店家" placeholder="所属店家 / 手机号" />
+                  </span>
+                  <button class="secondary" id="applySalesFilterBtn" type="button">查询</button>
+                  <button class="secondary sales-export-btn" id="salesExportBtn" type="button">导出</button>
+                </div>
+              </div>
+
+              <div class="metrics sales-metrics" id="salesMetrics" hidden></div>
+              <div id="salesNotice" hidden></div>
+
+              <div id="salesShopSection">
+                <div class="table-scroll reconciliation-table-scroll sales-table-scroll">
+                  <table class="sales-analysis-table" id="salesShopTable">
+                    <colgroup>
+                      <col class="col-index" />
+                      <col class="col-person" />
+                      <col class="col-package" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-action" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>序号</th>
+                        <th class="person-column stacked-person-column">店家</th>
+                        <th class="package-name-column">套餐名称</th>
+                        <th class="qty-column is-sortable" data-sales-sort="self.qty" aria-sort="none" title="点击按本人销售排序">本人销售</th>
+                        <th class="amount-column is-sortable" data-sales-sort="self.amount" aria-sort="none" title="点击按本人销售金额排序">本人销售金额</th>
+                        <th class="qty-column is-sortable" data-sales-sort="team.qty" aria-sort="none" title="点击按共建销售排序">共建销售</th>
+                        <th class="amount-column is-sortable" data-sales-sort="team.amount" aria-sort="none" title="点击按共建销售金额排序">共建销售金额</th>
+                        <th class="qty-column is-sortable" data-sales-sort="purchase.qty" aria-sort="none" title="点击按自购单量排序">自购单量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="purchase.amount" aria-sort="none" title="点击按自购金额排序">自购金额</th>
+                        <th class="qty-column is-sortable" data-sales-sort="total.qty" aria-sort="none" title="点击按合计单量排序">合计单量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="total.amount" aria-sort="none" title="点击按合计金额排序">合计金额</th>
+                        <th class="action-column">明细</th>
+                      </tr>
+                    </thead>
+                    <tbody id="salesRows"></tbody>
+                    <tfoot id="salesShopFoot"></tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div id="salesCobuilderSection" hidden>
+                <div class="table-scroll reconciliation-table-scroll sales-table-scroll">
+                  <table class="sales-analysis-table" id="salesCobuilderTable">
+                    <colgroup>
+                      <col class="col-index" />
+                      <col class="col-person" />
+                      <col class="col-person" />
+                      <col class="col-package" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-action" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>序号</th>
+                        <th class="person-column stacked-person-column">共建</th>
+                        <th class="person-column stacked-person-column">上级</th>
+                        <th class="package-name-column">套餐名称</th>
+                        <th class="qty-column is-sortable" data-sales-sort="sold.qty" aria-sort="none" title="点击按卖出单量排序">卖出单量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="sold.amount" aria-sort="none" title="点击按卖出金额排序">卖出金额</th>
+                        <th class="qty-column is-sortable" data-sales-sort="purchase.qty" aria-sort="none" title="点击按自购单量排序">自购单量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="purchase.amount" aria-sort="none" title="点击按自购金额排序">自购金额</th>
+                        <th class="qty-column is-sortable" data-sales-sort="total.qty" aria-sort="none" title="点击按合计单量排序">合计单量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="total.amount" aria-sort="none" title="点击按合计金额排序">合计金额</th>
+                        <th class="action-column">明细</th>
+                      </tr>
+                    </thead>
+                    <tbody id="salesCobuilderRows"></tbody>
+                    <tfoot id="salesCobuilderFoot"></tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div id="salesCourseSection" hidden>
+                <div class="table-scroll reconciliation-table-scroll sales-table-scroll">
+                  <table class="sales-analysis-table" id="salesCourseTable">
+                    <colgroup>
+                      <col class="col-index" />
+                      <col class="col-package" />
+                      <col class="col-qty" />
+                      <col class="col-amount" />
+                      <col class="col-action" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>序号</th>
+                        <th class="package-name-column">套餐名称</th>
+                        <th class="qty-column is-sortable" data-sales-sort="qty" aria-sort="none" title="点击按销售数量排序">销售数量</th>
+                        <th class="amount-column is-sortable" data-sales-sort="amount" aria-sort="none" title="点击按销售金额排序">销售金额</th>
+                        <th class="action-column">明细</th>
+                      </tr>
+                    </thead>
+                    <tbody id="salesCourseRows"></tbody>
+                    <tfoot id="salesCourseFoot"></tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div id="salesOrdersSection" hidden>
+                <div class="table-scroll reconciliation-table-scroll sales-table-scroll">
+                  <table class="sales-analysis-table sales-orders-table" id="salesOrdersTable">
+                    <colgroup>
+                      <col class="col-index" />
+                      <col class="col-date" />
+                      <col class="col-person" />
+                      <col class="col-package" />
+                      <col class="col-type" />
+                      <col class="col-amount" />
+                      <col class="col-pay" />
+                      <col class="col-role" />
+                      <col class="col-owner" />
+                      <col class="col-owner" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>序号</th>
+                        <th class="date-time-column">时间</th>
+                        <th class="person-column stacked-person-column">会员</th>
+                        <th class="package-name-column">套餐名称</th>
+                        <th class="type-column">类型</th>
+                        <th class="amount-column">折后金额</th>
+                        <th class="pay-column">支付方式</th>
+                        <th class="role-column">会员身份</th>
+                        <th class="person-column stacked-person-column">所属共建</th>
+                        <th class="person-column stacked-person-column">所属店家</th>
+                      </tr>
+                    </thead>
+                    <tbody id="salesOrdersRows"></tbody>
+                    <tfoot id="salesOrdersFoot"></tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div class="pager" id="salesPager"></div>
+            </section>
+          </div>
+
+          <div class="page" id="page-org-tree">
+            <section class="reconciliation-table-card org-tree-card">
+              <div class="section-head reconciliation-head">
+                <div>
+                  <h2>组织关系图</h2>
+                  <div class="hint" id="orgTreeHint">
+                    <span class="latest-record-indicator sales-sync-badge" id="orgTreeSyncBadge">
+                      <span>数据截止</span>
+                      <strong>待同步</strong>
+                    </span>
+                    <span class="reconciliation-range-summary">按有效客户关系生成，根节点为恒奕平台商城。</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="reconciliation-action-bar org-tree-toolbar">
+                <input id="orgTreeSearchInput" type="search" placeholder="搜索店家 / 共建 / 客户 / 手机号" autocomplete="off" />
+                <button class="secondary" id="orgTreeExpandAllBtn" type="button">展开全部</button>
+                <button class="secondary" id="orgTreeCollapseAllBtn" type="button">收起下级</button>
+              </div>
+
+              <div class="metrics" id="orgTreeMetrics"></div>
+              <div id="orgTreeNotice"></div>
+              <div class="org-tree-scroll" id="orgTreeScroll">
+                <div id="orgTreeBody"></div>
+              </div>
+            </section>
+          </div>
+
+          <div class="page" id="page-order-reconciliation">
+            <section class="order-reconciliation-card">
+              <div class="order-reconciliation-loading" id="orderReconciliationLoading" role="status" aria-live="polite">
+                <div class="loading-spinner" aria-hidden="true"></div>
+                <strong>正在加载订单对账报表</strong>
+                <span>正在安全获取看板访问凭证</span>
+              </div>
+              <iframe
+                id="orderReconciliationFrame"
+                title="恒奕美源订单对账报表"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allowfullscreen
+                hidden
+              ></iframe>
+            </section>
+          </div>
+
+          <div class="page active" id="page-reconciliation">
+            <div class="metrics" id="reconciliationMetrics" hidden></div>
+            <div id="reconciliationNotice" hidden></div>
+
+            <section class="reconciliation-table-card">
+              <div class="section-head reconciliation-head">
+                <div>
+                  <h2 id="reconciliationTableTitle">处理后的核销表</h2>
+                  <div class="hint" id="reconciliationTableHint">查看系统处理后的核销数据</div>
+                </div>
+              </div>
+
+              <div class="reconciliation-action-bar">
+                <form class="inline-import-form" id="salesImportForm" hidden>
+                  <div class="inline-import-context">
+                    <span class="status-chip" id="salesImportStatus">待导入</span>
+                    <span class="hint" id="salesImportSummary">首次请上传完整历史销售水单</span>
+                  </div>
+                  <input id="salesFileInput" name="file" type="file" accept=".xlsx,.xlsm" required />
+                  <button class="primary import-submit" id="salesImportBtn" type="submit">导入全历史销售表</button>
+                  <div class="import-result" id="salesImportResult" aria-live="polite"></div>
+                </form>
+
+                <form class="inline-import-form" id="redemptionImportForm" hidden>
+                  <div class="inline-import-context">
+                    <span class="status-chip" id="redemptionImportStatus">待导入</span>
+                    <span class="hint" id="redemptionImportSummary">首次请上传完整历史核销明细</span>
+                  </div>
+                  <input id="redemptionFileInput" name="file" type="file" accept=".xlsx,.xlsm" required />
+                  <button class="primary import-submit" id="redemptionImportBtn" type="submit">导入全历史核销表</button>
+                  <div class="import-result" id="redemptionImportResult" aria-live="polite"></div>
+                </form>
+
+                <div class="processed-date-filter" id="reconciliationDateFilter">
+                  <span class="toolbar-label" id="reconciliationDateLabel">核销时间</span>
+                  <input id="reconciliationBeginDateInput" type="date" aria-label="核销开始日期" />
+                  <span class="date-divider">至</span>
+                  <input id="reconciliationEndDateInput" type="date" aria-label="核销结束日期" />
+                  <div class="date-quick-actions compact" aria-label="快捷选择表格时间">
+                    <button type="button" data-date-target="reconciliation" data-date-preset="today">今日</button>
+                    <button type="button" data-date-target="reconciliation" data-date-preset="yesterday">昨日</button>
+                    <button type="button" data-date-target="reconciliation" data-date-preset="current-month">本月</button>
+                    <button type="button" data-date-target="reconciliation" data-date-preset="previous-month">上月</button>
+                  </div>
+                  <button class="secondary" id="reconciliationResetDateBtn" type="button">清除日期</button>
+                  <label class="anomaly-only-filter" id="reconciliationAnomalyOnlyFilter" for="reconciliationAnomalyOnlyInput">
+                    <input id="reconciliationAnomalyOnlyInput" type="checkbox" />
+                    <span>仅查看异常单</span>
+                  </label>
+                </div>
+
+                <div class="reconciliation-search-tools">
+                  <input id="reconciliationBillNoInput" aria-label="水单号" placeholder="水单号" />
+                  <input id="reconciliationCardNoInput" aria-label="卡号" placeholder="卡号" />
+                  <button class="secondary" id="reconciliationSearchBtn" type="button">查询</button>
+                  <button class="secondary" id="processedExportBtn" type="button">导出查询结果</button>
+                </div>
+              </div>
+              <div class="table-scroll reconciliation-table-scroll">
+                <table id="reconciliationTable">
+                  <thead id="reconciliationHead"></thead>
+                  <tbody id="reconciliationRows"></tbody>
+                </table>
+              </div>
+              <div class="pager" id="reconciliationPager"></div>
+            </section>
+
+            <section hidden>
+              <div class="section-head">
+                <div>
+                  <h2>最近导入批次</h2>
+                  <div class="hint">展示当前原表最近 10 次导入结果</div>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="batch-table">
+                  <thead>
+                    <tr>
+                      <th>文件</th>
+                      <th style="width: 90px">类型</th>
+                      <th style="width: 110px">状态</th>
+                      <th style="width: 88px">原始行</th>
+                      <th style="width: 88px">新增</th>
+                      <th style="width: 88px">重复</th>
+                      <th style="width: 88px">冲突</th>
+                      <th style="width: 170px">导入时间</th>
+                    </tr>
+                  </thead>
+                  <tbody id="reconciliationBatchRows"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="detail-overlay" id="orderDetailOverlay" aria-hidden="true">
+      <div class="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="orderDetailTitle">
+        <div class="detail-head">
+          <div>
+            <h2 id="orderDetailTitle">客户明细</h2>
+            <div class="hint" id="orderDetailSubtitle">查看有效订单对应的购买客户</div>
+            <div class="detail-summary" id="orderDetailSummary"></div>
+          </div>
+          <button class="icon-button" id="closeOrderDetailBtn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="detail-tools">
+          <input id="orderDetailSearchInput" placeholder="搜索客户 / 手机号 / 商品" />
+          <button class="ghost-button" id="exportOrderDetailBtn" type="button">导出 Excel</button>
+        </div>
+        <div class="detail-body">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 64px">序号</th>
+                <th style="width: 130px">客户</th>
+                <th style="width: 132px">手机号</th>
+                <th style="width: 160px">支付时间</th>
+                <th style="width: 108px">支付金额</th>
+                <th style="width: 260px">拼团商品</th>
+                <th style="width: 120px">团长</th>
+              </tr>
+            </thead>
+            <tbody id="orderDetailRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail-overlay" id="salesDetailOverlay" aria-hidden="true">
+      <div class="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="salesDetailTitle">
+        <div class="detail-head">
+          <div>
+            <h2 id="salesDetailTitle">销售明细</h2>
+            <div class="hint" id="salesDetailSubtitle">当前条件下的订单明细</div>
+          </div>
+          <div class="detail-head-actions">
+            <button class="ghost-button" id="exportSalesDetailBtn" type="button">导出 Excel</button>
+            <button class="ghost-button" id="salesDetailBackBtn" type="button" hidden>返回</button>
+            <button class="icon-button" id="closeSalesDetailBtn" type="button" aria-label="关闭">×</button>
+          </div>
+        </div>
+        <div class="detail-body">
+          <table>
+            <thead id="salesDetailHead"></thead>
+            <tbody id="salesDetailRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>

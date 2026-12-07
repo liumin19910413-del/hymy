@@ -1,4 +1,45 @@
-# 恒奕美源数据本地推送任务
+# 恒奕美源数据中心
+
+当前应用使用 Vue 3 + TypeScript + Vite 构建前端，Fastify + TypeScript 提供 API，SQLite 保存核销和登录会话数据。页面采用清亮、克制、留白充足的 Apple 风格，保留原有拼团、绑定、核销和定时推送能力。
+
+## 技术栈与开发
+
+- Node.js 22.12+
+- Vue 3 + Vite + TypeScript + Element Plus
+- Fastify + TypeScript
+- SQLite (`better-sqlite3`)
+- ExcelJS
+- Vitest
+
+首次运行：
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+开发时分别启动 API 和 Vite：
+
+```bash
+npm run dev
+npm run dev:web
+```
+
+完整校验：
+
+```bash
+npm run build
+npm test
+```
+
+## 网页登录与两步验证
+
+网页登录按 [MG CLI 登录规范](https://mg-cli.meimeifa.com/llm.txt) 调用 `MG_CENTER_BASE_URL`（默认 `https://mg-cli.meimeifa.com`）：先读取 `/api/auth/wechat/config`，再校验访问者的 MG/OA 账号和密码。开启强制两步验证时，页面会提供微信验证链接；如果该账号支持短信，也可发送并输入 4 位验证码。验证通过后才创建本站会话。验证链接约 5 分钟有效，失效后重新登录即可。页面刷新可继续未过期的验证；本站服务重启后需要重新发起验证。
+
+`MG_SALON_ACCOUNT` / `MG_SALON_PASSWORD` 继续用于后台拉取门店数据，不是网页登录账号。原先配置的 `BOARD_LOGIN_ACCOUNT_*` 不再用于网页登录；访问者必须使用自己的 MG 账号。无需给每个访问者在 `.env` 中配置密码。需要排查登录时，可查看成功登录审计日志；日志不会记录 MG 令牌、短信验证码或待验证票据。
+
+## 绑定数据定时推送
 
 这个任务用于定时生成绑定数据播报，并通过私域宝推送。默认推送内容为：
 
@@ -65,6 +106,7 @@ MG_SALON_PASSWORD=门店密码
 MG_SYB_HANDSET=私域宝登录手机号
 MG_SYB_ROBOT_ID=机器人ID
 MG_SYB_SENDER_IDS=好友ID1,好友ID2
+# 网页登录使用访问者自己的 MG 账号；门店账号只供后台拉取数据
 ```
 
 如果只推一个好友，也可以继续使用旧字段 `MG_SYB_SENDER_ID`。如果推群，使用 `MG_SYB_GROUP_ID`，并留空 `MG_SYB_SENDER_IDS` / `MG_SYB_SENDER_ID`。
@@ -215,12 +257,33 @@ http://127.0.0.1:8787/groupbuy
 - 未成团：支持按团长、手机号、标题搜索，20 条一页分页展示
 - 已成团：展示当前筛选范围内已成团团长
 - 绑定数据：展示累计绑定、累计有手机号、累计无手机号、今日绑定、昨日绑定，以及所有合伙人 20 条一页分页列表
+- 团购核销：手动导入完整历史销售表和核销表，按水单号去重并持久化展示原始数据
+
+### 团购核销历史原表初始化
+
+第一次由业务人员人工从源系统导出两份完整历史 Excel，再进入看板的「团购核销」页面分别上传：
+
+1. 销售原表：必须包含 `水单号`，支持 `.xlsx` / `.xlsm`。
+2. 核销原表：必须包含 `水单号`，支持 `.xlsx` / `.xlsm`。
+
+系统会保留原始文件并写入 SQLite。销售原表以“水单号 + 疗程卡号”为唯一键；核销原表的每个原始行都逐条保留，整行完全相同的记录也不会合并。为保持增量幂等，核销记录使用“水单号 + 整行内容指纹 + 同内容出现序号”识别。处理第三张表时，系统从“套餐信息/套餐名称”拆出数字字母卡号，并在三个金额字段后增加“异常”列，记录重复、缺卡号、未匹配和金额问题。
+
+默认数据位置：
+
+```text
+data/reconciliation.sqlite
+data/reconciliation-uploads/
+```
+
+这两个路径包含正式历史数据，部署和迁移时必须纳入备份，但不要提交到 Git。系统会从两张原表增量生成独立的“处理后的核销表”，不会改写原始数据。销售与核销通过套餐卡号关联：售价 980 的套餐按 10 次、售价 399 的套餐按 2 次、其他套餐按 1 次拆出单次金额。核销项目末尾带 `*N`（一次性核销多次）时仍保留一行，处理后的核销表会把项目名和次数拆成两列显示；真实抵扣金额、微信付、积分付按“单次金额 × 本次核销次数”计算并保留两位小数。已成功且金额正确的记录不重算，未匹配和异常记录会在后续导入后重试。
 
 可选配置：
 
 ```bash
 GROUPBUY_BOARD_PORT=8787
 GROUPBUY_BOARD_HOST=127.0.0.1
+RECONCILIATION_DATA_DIR=data
+RECONCILIATION_UPLOAD_MAX_MB=80
 GROUPBUY_DEFAULT_KEYWORD=
 GROUPBUY_DATA_URL=https://api-sy-z1.meimeifa.com/salon/order/mall/groupbuy/get?page=1&page_size=100&begin_date=&end_date=&order_status=&order_by=order&salon_id=18695&query_type=1&query=&brand_id=1637
 GROUPBUY_PAGE_SIZE=100
@@ -257,7 +320,7 @@ GROUPBUY_AMOUNT_UNIT=cent
 - 点击页面右上角「刷新数据」时，会再次请求 `/api/groupbuy`
 - 后端每次请求都会实时调用拼团接口，不读旧缓存
 
-部署时不能只部署 `web/groupbuy-board.html` 静态文件，因为真实 `token` / `session_token` 不能暴露给浏览器，必须通过 `scripts/groupbuy-board-server.mjs` 这个后端代理拉数据。
+部署时不能只部署前端静态文件，因为真实 `token` / `session_token` 不能暴露给浏览器，必须使用 `dist/server/index.js` 的 Fastify 后端代理拉取数据。
 
 服务器环境变量示例：
 
@@ -268,8 +331,9 @@ GROUPBUY_SESSION_TOKEN=管理员维护的拼团后台 session_token
 GROUPBUY_AUTO_REFRESH=true
 GROUPBUY_REFRESH_COMMAND=
 GROUPBUY_ALLOW_BROWSER_SESSION_UPDATE=false
-GROUPBUY_BOARD_HOST=0.0.0.0
+GROUPBUY_BOARD_HOST=127.0.0.1
 GROUPBUY_BOARD_PORT=8787
+APP_BASE_PATH=/hymy
 ```
 
 启动：
@@ -281,7 +345,7 @@ npm run groupbuy:board
 部署后访问：
 
 ```text
-http://服务器IP或域名:8787/groupbuy
+https://ai1688.tech/hymy/
 ```
 
 如果 `session_token` 过期，服务端会先自动重新登录并重试一次；如果刷新来源没有返回拼团接口认可的 `session_token`，普通用户页面才展示“拼团数据正在维护”，不会要求用户复制或粘贴任何后台请求。
@@ -305,6 +369,7 @@ BOARD_SESSION_TTL_HOURS=12
 UPSTREAM_TIMEOUT_MS=25000
 GROUPBUY_BOARD_HOST=127.0.0.1
 GROUPBUY_BOARD_PORT=8787
+APP_BASE_PATH=/hymy
 GROUPBUY_AUTO_REFRESH=true
 ```
 
@@ -330,7 +395,7 @@ GROUPBUY_ALLOW_BROWSER_SESSION_UPDATE=true
 
 管理员处理 `GROUPBUY_SESSION_TOKEN` 过期：
 
-1. 在服务端更新 `/opt/hengyi-meiyuan-data/.env` 中的 `GROUPBUY_SESSION_TOKEN`
+1. 在服务端更新 `/www/wwwroot/hymy/.env` 中的 `GROUPBUY_SESSION_TOKEN`
 2. 重启服务：
 
 ```bash
@@ -342,7 +407,7 @@ sudo systemctl restart hengyi-groupbuy-board
 推荐部署形态：
 
 ```text
-用户浏览器 -> Nginx 80/443 -> Node 127.0.0.1:8787
+用户浏览器 -> Nginx /hymy/ -> Node 127.0.0.1:8787/hymy/
 ```
 
 项目内已提供四个模板：
@@ -350,17 +415,25 @@ sudo systemctl restart hengyi-groupbuy-board
 - `deploy/hengyi-groupbuy-board.service`：systemd 服务，负责开机自启、异常重启、写日志
 - `deploy/hengyi-binding-push.service`：systemd 单次推送任务，负责执行每日绑定数据播报
 - `deploy/hengyi-binding-push.timer`：systemd 定时器，默认每天 20:00 触发推送
-- `deploy/nginx-hengyi-groupbuy-board.conf`：Nginx 反向代理配置
+- `deploy/nginx-hengyi-groupbuy-board.conf`：安装到现有宝塔站点 extension 目录的 `/hymy/` 反向代理配置
 
-服务器目录示例：
+当前阿里云宝塔服务器目录示例：
 
 ```bash
-sudo mkdir -p /opt/hengyi-meiyuan-data
-sudo cp -R . /opt/hengyi-meiyuan-data
-cd /opt/hengyi-meiyuan-data
+sudo mkdir -p /www/wwwroot/hymy
+sudo cp -R . /www/wwwroot/hymy
+cd /www/wwwroot/hymy
 sudo cp .env.example .env
 sudo vim .env
 ```
+
+当前服务器的 Node.js 来自宝塔 nvm，systemd 模板已固定使用：
+
+```text
+/www/server/nvm/versions/node/v22.20.0/bin/node
+```
+
+登录校验调用项目内固定版本的 `yz-mg-cli`，不依赖运行时访问 npm Registry。模板里的 Node 路径仍需保持为宝塔 nvm 的实际安装路径，不要改回 `/usr/bin/node`。
 
 `.env` 填好后安装看板服务和定时推送：
 
@@ -385,8 +458,8 @@ sudo systemctl list-timers --all hengyi-binding-push.timer
 
 ```bash
 sudo journalctl -u hengyi-groupbuy-board -f
-sudo tail -f /var/log/hengyi-groupbuy-board.log
-sudo tail -f /var/log/hengyi-groupbuy-board.error.log
+sudo tail -f /www/wwwroot/hymy/logs/groupbuy-board.out.log
+sudo tail -f /www/wwwroot/hymy/logs/groupbuy-board.err.log
 ```
 
 ### 阿里云定时推送
@@ -410,8 +483,8 @@ sudo systemctl start hengyi-binding-push.service
 
 ```bash
 sudo journalctl -u hengyi-binding-push.service -n 100 --no-pager
-sudo tail -n 100 /var/log/hengyi-binding-push.log
-sudo tail -n 100 /var/log/hengyi-binding-push.error.log
+sudo tail -n 100 /www/wwwroot/hymy/logs/binding-push.log
+sudo tail -n 100 /www/wwwroot/hymy/logs/binding-push.error.log
 ```
 
 查看下一次什么时候推送：
@@ -431,7 +504,7 @@ sudo systemctl restart hengyi-binding-push.timer
 如果只想推总览 + TOP10，把 `/etc/systemd/system/hengyi-binding-push.service` 里的 `ExecStart` 改成：
 
 ```text
-ExecStart=/usr/bin/node /opt/hengyi-meiyuan-data/scripts/push-binding-stats.mjs --top10-only
+ExecStart=/www/server/nvm/versions/node/v22.20.0/bin/node /www/wwwroot/hymy/scripts/push-binding-stats.mjs --top10-only
 ```
 
 然后执行：

@@ -5,17 +5,19 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/hengyi-meiyuan-data
-EnvironmentFile=/opt/hengyi-meiyuan-data/.env
+WorkingDirectory=/www/wwwroot/hymy
+EnvironmentFile=/www/wwwroot/hymy/.env
 Environment=NODE_ENV=production
 Environment=GROUPBUY_BOARD_HOST=127.0.0.1
 Environment=GROUPBUY_BOARD_PORT=8787
-ExecStart=/usr/bin/node /opt/hengyi-meiyuan-data/scripts/groupbuy-board-server.mjs
+Environment=APP_BASE_PATH=/hymy
+Environment=PATH=/www/server/nvm/versions/node/v22.20.0/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/root/bin
+ExecStart=/www/server/nvm/versions/node/v22.20.0/bin/node /www/wwwroot/hymy/dist/server/index.js
 Restart=always
 RestartSec=5
 TimeoutStartSec=30
-StandardOutput=append:/var/log/hengyi-groupbuy-board.log
-StandardError=append:/var/log/hengyi-groupbuy-board.error.log
+StandardOutput=append:/www/wwwroot/hymy/logs/groupbuy-board.out.log
+StandardError=append:/www/wwwroot/hymy/logs/groupbuy-board.err.log
 
 [Install]
 WantedBy=multi-user.target
